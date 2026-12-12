@@ -12,12 +12,16 @@ SEGURIDAD-TODO.md
 **/__pycache__
 **/*.py[cod]
 .ruff_cache
+**/.ipynb_checkpoints
 
 # Secrets
 .env
 *.env
 **/*service-account*.json
 **/rich-suprstate-*.json
+app/**/*.json
+**/*.pem
+**/*.key
 
 # Data and model weights: bind-mounted by compose.yaml, never baked into the image
 app/models

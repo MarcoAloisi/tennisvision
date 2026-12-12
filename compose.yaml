@@ -11,11 +11,19 @@ services:
       - ./app/static:/app/static
       # GCP service-account key (Phase 4 removes this). The container path must match
       # the filename hardcoded in app/main.py. The key is never part of the image.
-      - ./app/rich-suprstate-442213-c5-7550f7495a7a.json:/app/rich-suprstate-442213-c5-7550f7495a7a.json:ro
+      # Long syntax with create_host_path: false: per the Compose docs a missing key then
+      # fails instead of Docker creating a directory with the key's name. Docker Desktop
+      # on Windows still creates the directory (measured); delete it if that happens.
+      - type: bind
+        source: ./app/rich-suprstate-442213-c5-7550f7495a7a.json
+        target: /app/rich-suprstate-442213-c5-7550f7495a7a.json
+        read_only: true
+        bind:
+          create_host_path: false
     deploy:
       resources:
         limits:
-          memory: 8G  # Adjust based on your needs
+          memory: 8G
         reservations:
           memory: 4G
     restart: unless-stopped
