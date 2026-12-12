@@ -1,11 +1,12 @@
-from fastapi import FastAPI, File, UploadFile, Request
-from fastapi.templating import Jinja2Templates
-from fastapi.staticfiles import StaticFiles
-from fastapi.responses import JSONResponse
-import cv2
-import os
 import logging
+import os
 import sys
+
+from fastapi import FastAPI, File, Request, UploadFile
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+
 from genai import analyze_tennis_video
 
 logging.basicConfig(

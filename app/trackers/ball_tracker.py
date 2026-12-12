@@ -1,16 +1,18 @@
+import os
+import pickle
+import sys
+
 import cv2
 import numpy as np
-import os
-from ultralytics import YOLO
-import pickle
 import pandas as pd
-from scipy.signal import savgol_filter
-from collections import deque
-from scipy.interpolate import UnivariateSpline
 from matplotlib import pyplot as plt
-import sys
+from scipy.interpolate import UnivariateSpline
+from scipy.signal import savgol_filter
+from ultralytics import YOLO
+
 sys.path.append('../')
 from utils import get_center_of_bbox, measure_distance
+
 
 class BallTracker:
     def __init__(self, model_path):
@@ -261,10 +263,6 @@ class BallTracker:
         centers = filtered_centers
         xs = [i for i in valid_indices]
         ys = [filtered_centers[i][1] for i in valid_indices]
-
-        # Store original valid indices and centers
-        valid_xs = xs.copy()
-        valid_centers_x = [filtered_centers[i][0] for i in valid_indices]
 
         # Enhanced spline interpolation with physical constraints
         if len(xs) >= 4:  # Need at least 4 points for cubic spline

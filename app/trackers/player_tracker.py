@@ -1,9 +1,12 @@
-import cv2
-from ultralytics import YOLO
 import pickle
 import sys
+
+import cv2
+from ultralytics import YOLO
+
 sys.path.append('../')
-from utils import measure_distance, get_center_of_bbox
+from utils import get_center_of_bbox, measure_distance
+
 
 class PlayerTracker:
     def __init__(self, model_path):

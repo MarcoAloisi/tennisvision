@@ -1,8 +1,8 @@
-import torch
-import torchvision.transforms as transforms
-import torchvision.models as models
-import numpy as np
 import cv2
+import torch
+import torchvision.models as models
+import torchvision.transforms as transforms
+
 
 class CourtLineDetector:
     def __init__(self, model_path):

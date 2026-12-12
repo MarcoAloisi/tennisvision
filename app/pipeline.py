@@ -1,12 +1,21 @@
-import cv2
-from utils import read_video, save_video, measure_distance, convert_pixel_distance_to_meters, draw_player_stats
-from trackers import PlayerTracker, BallTracker
-from court_line_detector import CourtLineDetector
-from mini_court import MiniCourt
-import constants
-import pandas as pd
 from copy import deepcopy
+
+import cv2
+import pandas as pd
+
+import constants
+from court_line_detector import CourtLineDetector
 from genai import analyze_tennis_video
+from mini_court import MiniCourt
+from trackers import BallTracker, PlayerTracker
+from utils import (
+    convert_pixel_distance_to_meters,
+    draw_player_stats,
+    measure_distance,
+    read_video,
+    save_video,
+)
+
 
 def main():
     # Load video
@@ -262,9 +271,9 @@ def main():
 
             # Calculate opponent's speed in km/h
             speed_of_opponent = (distance_covered_by_opponent_meters / ball_shot_time_in_seconds) * 3.6
-        except (KeyError, IndexError, ValueError) as e:
+        except (KeyError, IndexError, ValueError):
             continue  # Skip if opponent data is missing or invalid
-        except Exception as e:
+        except Exception:
             continue  # Skip on any other unexpected errors
 
         # Measure speed of player who hit the ball
@@ -289,9 +298,9 @@ def main():
 
                 # Calculate player's speed in km/h
                 speed_of_player_shot_ball = (distance_covered_by_player_shot_meters / ball_shot_time_in_seconds) * 3.6
-        except (KeyError, IndexError, ValueError) as e:
+        except (KeyError, IndexError, ValueError):
             speed_of_player_shot_ball = 0  # Set speed to zero if data is missing or invalid
-        except Exception as e:
+        except Exception:
             speed_of_player_shot_ball = 0  # Set speed to zero on any other unexpected errors
 
         # Update player statistics

@@ -1,8 +1,10 @@
-import vertexai
-from vertexai.generative_models import GenerativeModel, Part
 import os
-from google.oauth2 import service_account
+
+import vertexai
 from google.cloud import storage
+from google.oauth2 import service_account
+from vertexai.generative_models import GenerativeModel, Part
+
 
 def analyze_tennis_video(video_path, credentials_path, bucket_name):
     """
