@@ -1,0 +1,55 @@
+[project]
+name = "tennisvision"
+version = "0.1.0"
+description = "Analisis de partidos de tenis con computer vision"
+# 3.13: newest CPython for which every dependency installs from wheels (see .python-version).
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    # Web app
+    "fastapi>=0.115",
+    "uvicorn>=0.32",
+    "python-multipart>=0.0.12",  # required by FastAPI for File/UploadFile
+    "jinja2>=3.1",  # required by Jinja2Templates
+    # Computer vision
+    "ultralytics>=8.3",
+    "torch>=2.5",
+    "torchvision>=0.20",
+    "opencv-python-headless>=4.10",
+    "numpy>=2.1",
+    "pandas>=2.2",
+    "scipy>=1.13",
+    "matplotlib>=3.9",
+    # Google Cloud (genai/genai.py uses vertexai.generative_models)
+    "google-auth>=2.35",
+    "google-cloud-storage>=2.18",
+    "google-cloud-aiplatform>=1.71,<3",
+]
+
+[dependency-groups]
+dev = [
+    "ruff>=0.8",
+]
+
+[tool.uv]
+# Application, not a library: the project itself is not built or installed, only its dependencies.
+package = false
+# ultralytics depends on opencv-python; replace it with the headless build
+# (no GUI, no libGL needed) so the Docker image needs no apt packages.
+override-dependencies = ["opencv-python ; sys_platform == 'never'"]
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+torchvision = { index = "pytorch-cpu" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.ruff]
+target-version = "py313"
+# The code lives in app/ as top-level packages.
+src = ["app"]
+
+[tool.ruff.lint]
+extend-select = ["I", "UP"]
