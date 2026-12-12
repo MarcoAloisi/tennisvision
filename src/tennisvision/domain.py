@@ -115,7 +115,7 @@ class Detections:
 class PlayerTrack:
     side: Side
     boxes_px: FloatArray  # (N, 4), NaN where the player was not seen
-    feet_m: FloatArray  # (N, 2) court meters, NaN where the player was not seen
+    feet_m: FloatArray  # (N, 2) court meters, smoothed; short gaps filled, NaN over long ones
 
 
 @dataclass(frozen=True, eq=False)
