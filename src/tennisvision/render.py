@@ -19,6 +19,7 @@ import cv2
 import numpy as np
 from numpy.typing import NDArray
 
+from tennisvision.analytics import cumulative_distance
 from tennisvision.court import DOUBLES_WIDTH, KEYPOINTS_M, LENGTH, LINES, NET_M
 from tennisvision.domain import Analysis, BoolArray, FloatArray, Side
 
@@ -42,7 +43,7 @@ _MAX_PX = 100_000  # cv2 drawing needs int32; a near-singular homography can exc
 
 
 class _HitSpot(NamedTuple):
-    """Where on the ground the ball was when a player hit it."""
+    """Where on the ground the hitter stood when he hit the ball."""
 
     frame: int
     hitter: Side
@@ -132,13 +133,14 @@ def _build_scene(analysis: Analysis) -> _Scene:
         if p is not None and q is not None
     ]
 
-    hits = [h for h in analysis.hits if 0 <= h.frame < n]
-    ground = cal.to_court(analysis.ball.centers_px[[h.frame for h in hits]])
-    spots = [
-        _HitSpot(h.frame, h.hitter, g)
-        for h, g in zip(hits, ground, strict=True)
-        if not np.isnan(g).any()
-    ]
+    # The ball is in the air when it is hit, where the ground homography does not apply:
+    # the hitter's feet are the point of the court the hit belongs to.
+    spots = []
+    for hit in analysis.hits:
+        if 0 <= hit.frame < n:
+            feet = analysis.players[hit.hitter].feet_m[hit.frame]
+            if not np.isnan(feet).any():
+                spots.append(_HitSpot(hit.frame, hit.hitter, feet))
 
     counts, speeds = {}, {}
     for side in _SIDES:
@@ -154,24 +156,12 @@ def _build_scene(analysis: Analysis) -> _Scene:
         ball_px=analysis.ball.centers_px,
         ball_detected=analysis.ball.detected,
         distance_m={
-            s: _running_distance(t.feet_m) for s, t in analysis.players.items()
+            s: cumulative_distance(t.feet_m, fps) for s, t in analysis.players.items()
         },
         shots=counts,
         last_speed_kmh=speeds,
         hit_spots=spots,
     )
-
-
-def _running_distance(feet_m: FloatArray) -> FloatArray:
-    """Meters walked up to each frame, bridging frames where the player was unseen."""
-    n = len(feet_m)
-    seen = np.flatnonzero(~np.isnan(feet_m).any(axis=1))
-    if len(seen) == 0:
-        return np.zeros(n)
-    steps = np.linalg.norm(np.diff(feet_m[seen], axis=0), axis=1)
-    walked_at_seen = np.concatenate([[0.0], np.cumsum(steps)])
-    latest_seen = np.searchsorted(seen, np.arange(n), side="right") - 1
-    return np.where(latest_seen >= 0, walked_at_seen[np.maximum(latest_seen, 0)], 0.0)
 
 
 def _running_shots(

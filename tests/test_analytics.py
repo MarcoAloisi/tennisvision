@@ -9,17 +9,21 @@ reports can be compared with numbers known by construction.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import cv2
 import numpy as np
 import pytest
 
 from tennisvision.analytics import (
+    FEET_SIGMA_S,
+    MAX_HUMAN_SPEED_MS,
     analyze,
     build_shots,
     clean_ball,
+    cumulative_distance,
     detect_hits,
+    player_stats,
     smooth_path,
 )
 from tennisvision.court import KEYPOINTS_M
@@ -307,6 +311,30 @@ def tolerance(fps: float, seconds: float = 0.12) -> int:
     return max(1, round(seconds * fps))
 
 
+def renumbered(detections: Detections, new_id) -> Detections:
+    """The same detections with other tracker ids: new_id(frame, id) -> id."""
+    people = [
+        [PersonDetection(p.box_px, p.confidence, new_id(i, p.track_id)) for p in frame]
+        for i, frame in enumerate(detections.people)
+    ]
+    return replace(detections, people=people)
+
+
+def with_person(
+    detections: Detections, track_id: int, feet_m: FloatArray
+) -> Detections:
+    """The detections plus one more tracked person, standing at feet_m (NaN: absent)."""
+    boxes = Camera(*CAMERAS["high"]).person_boxes(np.nan_to_num(feet_m))
+    boxes += np.random.default_rng(track_id).normal(0.0, 2.0, boxes.shape)
+    people = [
+        frame
+        if np.isnan(feet_m[i]).any()
+        else [*frame, PersonDetection(boxes[i], 0.9, track_id)]
+        for i, frame in enumerate(detections.people)
+    ]
+    return replace(detections, people=people)
+
+
 # --- Players ---------------------------------------------------------------------
 
 
@@ -426,6 +454,170 @@ def test_a_player_whose_track_id_drops_out_now_and_then_is_still_followed():
 
 
 @pytest.mark.parametrize("fps", [25.0, 60.0])
+@pytest.mark.parametrize(
+    "switches",
+    [{1: 0.4}, {2: 0.5}, {1: 0.4, 2: 0.5}],
+    ids=["near", "far", "both"],
+)
+def test_a_player_whose_track_id_changes_mid_rally_is_followed_to_the_end(
+    fps, switches
+):
+    # The tracker loses a player (net, crossing) and gives him a new id: the rest of
+    # the rally must still be his, as if nothing had happened.
+    world = make_world(fps=fps, seed=1)
+    n = len(world.detections.people)
+    at = {track: int(n * share) for track, share in switches.items()}
+    detections = renumbered(
+        world.detections, lambda i, t: t + 100 if i >= at.get(t, n) else t
+    )
+
+    analysis = analyze(detections)
+    unswitched = analyze(world.detections)
+
+    assert [h.hitter for h in analysis.hits] == [s for _, s in world.hits]
+    assert analysis.hits == unswitched.hits
+    assert analysis.shots == unswitched.shots
+    for side in Side:
+        np.testing.assert_allclose(
+            analysis.players[side].feet_m, unswitched.players[side].feet_m
+        )
+        assert analysis.stats[side] == unswitched.stats[side]
+        assert analysis.stats[side].distance_m == pytest.approx(
+            world.distance(side), rel=0.10
+        )
+
+
+def test_a_player_whose_track_id_changes_twice_is_still_one_player():
+    world = make_world(seed=1)
+    n = len(world.detections.people)
+    first, second = int(0.3 * n), int(0.6 * n)
+    detections = renumbered(
+        world.detections,
+        lambda i, t: t if t != 1 else 1 if i < first else 101 if i < second else 201,
+    )
+
+    analysis = analyze(detections)
+
+    np.testing.assert_allclose(
+        analysis.players[Side.NEAR].feet_m,
+        analyze(world.detections).players[Side.NEAR].feet_m,
+    )
+
+
+@pytest.mark.parametrize(
+    ("fps", "gap_s", "followed"),
+    [(25.0, 0.5, True), (60.0, 0.95, True), (25.0, 1.1, False), (60.0, 1.05, False)],
+)
+def test_a_player_unseen_for_up_to_a_second_is_followed_past_the_gap(
+    fps, gap_s, followed
+):
+    # He is lost while sprinting (3 m/s and more, a few metres over the gap) and found
+    # again under a new id: his track resumes if the gap is at most a second, whatever
+    # the fps, and if it is longer whoever stands there is taken for a stranger.
+    world = make_world(fps=fps, distractors=False, seed=1)
+    n = len(world.detections.people)
+    gone = range(int(6.1 * fps), int(6.1 * fps) + round(gap_s * fps))
+    people = [
+        [p for p in frame if not (p.track_id == 1 and i in gone)]
+        for i, frame in enumerate(world.detections.people)
+    ]
+    detections = renumbered(
+        replace(world.detections, people=people),
+        lambda i, t: 101 if t == 1 and i >= gone.stop else t,
+    )
+    margin = int(0.4 * fps)  # the smoothing stops at the gap
+
+    feet = analyze(detections).players[Side.NEAR].feet_m
+
+    for seen in (slice(0, gone.start - margin), slice(gone.stop + margin, n)):
+        known = np.isfinite(feet[seen]).all(axis=1)
+        if seen.start == 0 or followed:
+            assert known.all()
+            error = np.linalg.norm(feet[seen] - world.feet[Side.NEAR][seen], axis=1)
+            assert error.mean() < 0.35 and error.max() < 1.0
+        else:
+            assert not known.any()
+
+
+@pytest.mark.parametrize(
+    ("spot", "delay_s"),
+    [((-6.5, -5.0), 0.0), (None, 2.0)],
+    ids=["too_far_to_have_walked", "too_long_unseen"],
+)
+def test_someone_who_shows_up_where_or_when_the_player_could_not_be_is_a_stranger(
+    spot, delay_s
+):
+    # The player's track ends for good and, with a new id, somebody else stands where
+    # he could not have got to in time, or turns up after he had been gone for seconds
+    # (and then at his side).
+    world = make_world(seed=1)
+    fps = world.detections.meta.fps
+    n = len(world.detections.people)
+    switch = int(0.4 * n)
+    people = [
+        [p for p in frame if not (p.track_id == 1 and i >= switch)]
+        for i, frame in enumerate(world.detections.people)
+    ]
+    last = world.feet[Side.NEAR][switch - 1]
+    spot = last + [0.5, 0.0] if spot is None else np.array(spot)
+    stranger = np.full((n, 2), np.nan)
+    stranger[switch + round(delay_s * fps) :] = spot
+    detections = with_person(replace(world.detections, people=people), 50, stranger)
+
+    analysis = analyze(detections)
+
+    assert np.isnan(analysis.players[Side.NEAR].feet_m[switch + 5 :]).all()
+
+
+def test_someone_who_runs_beside_the_player_is_never_taken_for_him():
+    # A ball kid or a partner always within a metre of him, seen in most of his frames:
+    # close enough to be joined, but nobody is in two places, so he never is.
+    world = make_world(seed=1)
+    n = len(world.detections.people)
+    beside = world.feet[Side.NEAR] + [0.5, 0.0]
+    beside[np.random.default_rng(1).random(n) < 0.2] = np.nan
+    detections = with_person(world.detections, 80, beside)
+
+    analysis = analyze(detections)
+
+    np.testing.assert_allclose(
+        analysis.players[Side.NEAR].feet_m,
+        analyze(world.detections).players[Side.NEAR].feet_m,
+    )
+
+
+@pytest.mark.parametrize("judge_changes_id", [False, True], ids=["same_id", "new_id"])
+def test_a_line_judge_next_to_the_player_at_an_id_switch_is_not_taken_for_him(
+    judge_changes_id,
+):
+    # The judge stands a step away from where the player is when his id changes, and
+    # a judge's id changes at that moment too. The player moves, the judge does not:
+    # a person seen in the same frames as the player is never the player's continuation.
+    world = make_world(seed=1)
+    n = len(world.detections.people)
+    switch = int(0.4 * n)
+    judge = np.tile(world.feet[Side.NEAR][switch] + [0.6, 0.0], (n, 1))
+    detections = renumbered(
+        world.detections, lambda i, t: t + 100 if t == 1 and i >= switch else t
+    )
+    # The judge's old id sorts before the player's: ranked by id, he would go first.
+    if judge_changes_id:
+        old, new = judge.copy(), judge.copy()
+        old[switch:] = np.nan
+        new[:switch] = np.nan
+        detections = with_person(with_person(detections, 0, old), 103, new)
+    else:
+        detections = with_person(detections, 0, judge)
+
+    analysis = analyze(detections)
+
+    np.testing.assert_allclose(
+        analysis.players[Side.NEAR].feet_m,
+        analyze(world.detections).players[Side.NEAR].feet_m,
+    )
+
+
+@pytest.mark.parametrize("fps", [25.0, 60.0])
 def test_distance_is_close_to_truth_despite_jitter(fps):
     world = make_world(pixel_jitter=2.0, fps=fps)
 
@@ -456,6 +648,35 @@ def test_speeds_are_close_to_truth():
         stats = analysis.stats[side]
         assert stats.max_speed_kmh == pytest.approx(step.max() * fps * 3.6, rel=0.2)
         assert stats.avg_speed_kmh == pytest.approx(step.mean() * fps * 3.6, rel=0.12)
+
+
+def walking(speed_ms: float, fps: float, seconds: float = 3.0) -> FloatArray:
+    """(N, 2) court feet of a player who walks along x at a constant speed."""
+    t = np.arange(round(seconds * fps)) / fps
+    return np.c_[speed_ms * t, np.full_like(t, 12.0)]
+
+
+@pytest.mark.parametrize("fps", [25.0, 60.0])
+def test_a_steady_walk_is_measured_in_real_seconds_at_any_fps(fps):
+    feet = walking(4.0, fps)
+    track = PlayerTrack(Side.NEAR, np.zeros((len(feet), 4)), feet)
+
+    stats = player_stats(Side.NEAR, track, [], [], fps)
+
+    assert stats.distance_m == pytest.approx(4.0 * (len(feet) - 1) / fps, rel=1e-9)
+    assert stats.max_speed_kmh == pytest.approx(4.0 * 3.6, rel=1e-9)
+    assert stats.avg_speed_kmh == pytest.approx(4.0 * 3.6, rel=1e-9)
+
+
+@pytest.mark.parametrize("fps", [25.0, 60.0])
+def test_a_step_faster_than_a_person_can_run_is_a_glitch_whatever_the_fps(fps):
+    just_under = walking(0.9 * MAX_HUMAN_SPEED_MS, fps)
+    just_over = walking(1.1 * MAX_HUMAN_SPEED_MS, fps)
+
+    assert cumulative_distance(just_under, fps)[-1] == pytest.approx(
+        0.9 * MAX_HUMAN_SPEED_MS * (len(just_under) - 1) / fps, rel=1e-9
+    )
+    assert cumulative_distance(just_over, fps)[-1] == 0.0
 
 
 def test_a_standing_player_covers_almost_no_distance():
@@ -494,6 +715,59 @@ def test_a_long_gap_is_not_bridged_and_its_distance_not_invented():
     visible = np.linalg.norm(np.diff(world.feet[Side.NEAR], axis=0), axis=1)
     visible_distance = visible[np.isin(np.arange(len(visible)), seen_truth)].sum()
     assert analysis.stats[Side.NEAR].distance_m <= visible_distance * 1.05
+
+
+@pytest.mark.parametrize("fps", [25.0, 60.0])
+def test_cumulative_distance_ends_at_the_distance_in_the_stats(fps):
+    world = make_world(fps=fps, seed=3)
+
+    analysis = analyze(world.detections)
+
+    for side in Side:
+        feet = analysis.players[side].feet_m
+        walked = cumulative_distance(feet, fps)
+        assert walked.shape == (len(feet),)
+        assert walked[0] == 0.0
+        assert (np.diff(walked) >= 0).all()
+        assert walked[-1] == analysis.stats[side].distance_m
+
+
+def test_cumulative_distance_does_not_count_jitter_glitches_or_gaps():
+    fps = 25.0
+    rng = np.random.default_rng(0)
+    feet = np.c_[np.zeros(200), np.full(200, 12.0)] + rng.normal(0.0, 0.03, (200, 2))
+    raw = np.linalg.norm(np.diff(feet, axis=0), axis=1).sum()
+    assert raw > 2.0  # jitter alone adds up to metres, or the rest would prove nothing
+    assert cumulative_distance(feet, fps)[-1] < 0.1
+
+    walk = walking(3.0, fps, seconds=8.0)
+    glitch = walk.copy()
+    glitch[100] += [3.0, 0.0]  # one frame where the feet jump 3 m and come back
+    gap = walk.copy()
+    gap[80:120] = np.nan
+    steps_in_gap = 41  # every step that starts or ends on an unseen frame
+
+    clean = cumulative_distance(walk, fps)
+    assert cumulative_distance(glitch, fps)[100] <= clean[100]
+    assert cumulative_distance(glitch, fps)[-1] <= clean[-1]
+    walked = cumulative_distance(gap, fps)
+    assert np.isfinite(walked).all()
+    assert (np.diff(walked) >= 0).all()
+    assert walked[-1] <= clean[-1] - steps_in_gap * 3.0 / fps + 1e-9
+    assert walked[79] == walked[119]  # the gap adds nothing
+
+
+@pytest.mark.parametrize("fps", [25.0, 60.0])
+def test_smoothing_spreads_an_abrupt_move_over_the_same_seconds_at_any_fps(fps):
+    xy = np.zeros((round(10 * fps), 2))
+    xy[len(xy) // 2 :, 0] = 1.0
+
+    profile = np.diff(smooth_path(xy, fps)[:, 0])  # a bell that adds up to 1
+    frame = np.arange(len(profile))
+    mean = (profile * frame).sum() / profile.sum()
+    spread = np.sqrt((profile * (frame - mean) ** 2).sum() / profile.sum()) / fps
+
+    assert spread == pytest.approx(FEET_SIGMA_S, rel=0.03)
 
 
 def test_smoothing_keeps_short_gaps_filled_and_long_ones_open():
@@ -549,6 +823,21 @@ def test_short_ball_gaps_are_filled_and_long_ones_are_not():
     assert np.isnan(ball.centers_px[list(long_)]).all()
     seen = np.array([d is not None for d in ball_list])
     np.testing.assert_array_equal(ball.detected, seen)
+
+
+@pytest.mark.parametrize("fps", [25.0, 60.0])
+def test_a_fast_ball_is_not_taken_for_false_positives(fps):
+    # 2.5 image widths per second is a fast serve: the ball moves 128 px per frame at
+    # 25 fps, farther than a limit counted in image heights would let it.
+    n = round(0.4 * fps)
+    x = 100.0 + np.arange(n) * 2.5 * WIDTH / fps
+    ball = [BallDetection(np.array([px, 360.0]), 0.9) for px in x]
+    detections = blank(n, fps=fps, ball=ball)
+
+    cleaned = clean_ball(detections)
+
+    assert cleaned.detected.all()
+    np.testing.assert_allclose(cleaned.centers_px[:, 0], x)
 
 
 # --- Hits and shots --------------------------------------------------------------

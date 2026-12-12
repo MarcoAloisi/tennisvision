@@ -62,6 +62,13 @@ STANDING_SPEED_MS = 0.5
 STANDING_CHORD_S = 0.4
 MAX_HUMAN_SPEED_MS = 12.0  # faster than any sprinter on a court: a glitch, not a step
 
+# Id switches. When the tracker loses a person (at the net, crossing, behind someone)
+# it gives them a new id on finding them again, so one player becomes several tracks.
+# A track continues the player's if the two are never seen in the same frame and the
+# player could have walked from where one ends to where the other begins.
+STITCH_MAX_GAP_S = 1.0  # unseen for longer than this, whoever shows up is a stranger
+STITCH_SLACK_M = 1.0  # detector jitter on the raw feet at either end of the gap
+
 # Ball.
 BALL_MAX_SPEED_WIDTHS_PER_S = 3.0  # ~2.5x the fastest serve seen from a broadcast view
 BALL_JITTER_SLACK_WIDTHS = 0.01
@@ -120,8 +127,10 @@ def choose_players(detections: Detections) -> dict[Side, PlayerTrack]:
     Frames out wide, past the sidelines, count for less, and a track whose feet hardly
     move is scored down in proportion: that is what line judges, the umpire and ball
     kids at the edge look like. Detections without a track id cannot be followed from
-    frame to frame, so they are never chosen. Feet are returned as detected (court
-    meters), not yet smoothed.
+    frame to frame, so they are never chosen. A player the tracker split into several
+    ids is joined back (see _stitch); a person on screen in the same frames as the
+    player, as a line judge always is, is never joined. Feet are returned as detected
+    (court meters), not yet smoothed.
     """
     n = _frame_count(detections)
     fps = detections.meta.fps
@@ -145,17 +154,19 @@ def choose_players(detections: Detections) -> dict[Side, PlayerTrack]:
                 core + WIDE_ZONE_WEIGHT * (present - core)
             ) * (MOBILITY_FLOOR + (1 - MOBILITY_FLOOR) * mobility)
 
-    chosen: dict[Side, int] = {}
-    for (side, track), _ in sorted(scores.items(), key=lambda item: -item[1]):
-        if side not in chosen and track not in chosen.values():
-            chosen[side] = track
+    ranked = sorted(scores, key=lambda key: -scores[key])
+    best: dict[Side, int] = {}
+    for side, track in ranked:
+        if side not in best and track not in best.values():
+            best[side] = track
+    chosen = _stitch(best, ranked, frames, tracks, feet_m, fps)
 
     result = {}
     for side in Side:
         boxes_px = np.full((n, 4), np.nan)
         feet = np.full((n, 2), np.nan)
         if side in chosen:
-            mine = np.flatnonzero(tracks == chosen[side])
+            mine = np.flatnonzero(np.isin(tracks, chosen[side]))
             # Sorted by confidence so that, if the tracker doubled a track in one
             # frame, the most confident box is the one written last and kept.
             mine = mine[np.argsort(conf[mine], kind="stable")]
@@ -352,25 +363,35 @@ def build_shots(
     return shots
 
 
+def cumulative_distance(feet_m: FloatArray, fps: float) -> FloatArray:
+    """Meters walked up to and including each frame: (N,), never decreasing.
+
+    Smoothing leaves a little jitter, and summing steps turns every bit of it into
+    distance: a player standing still would "run" metres. So a step only counts while
+    the player is moving over a longer baseline (see STANDING_SPEED_MS), and never if
+    it is faster than a person can run (a glitch). A step into or out of an unseen
+    frame is unknown and counts for nothing, so a gap adds no distance.
+    """
+    walked, _ = _walked_steps(feet_m, fps)
+    return np.concatenate([[0.0], np.cumsum(walked)])[: len(feet_m)]
+
+
 def player_stats(
     side: Side, track: PlayerTrack, hits: list[Hit], shots: list[Shot], fps: float
 ) -> PlayerStats:
     """Distance and speed from the smoothed feet; shot counts from hits and shots.
 
-    Smoothing leaves a little jitter, and summing steps turns every bit of it into
-    distance: a player standing still would "run" metres. So a step only counts while
-    the player is moving over a longer baseline (see STANDING_SPEED_MS).
+    Distance is cumulative_distance's, the number the overlay shows frame by frame.
     """
-    step = np.linalg.norm(np.diff(track.feet_m, axis=0), axis=1)  # NaN across gaps
-    seen = step * fps <= MAX_HUMAN_SPEED_MS  # False for NaN too
-    moved = step[seen & _is_moving(track.feet_m, fps)[:-1]]
-    distance = float(moved.sum())
+    walked, seen = _walked_steps(track.feet_m, fps)
+    cumulative = cumulative_distance(track.feet_m, fps)
+    distance = float(cumulative[-1]) if cumulative.size else 0.0
 
     speeds = [s.speed_kmh for s in shots if s.hitter == side]
     return PlayerStats(
         side=side,
         distance_m=distance,
-        max_speed_kmh=float(moved.max() * fps * 3.6) if moved.size else 0.0,
+        max_speed_kmh=float(walked.max() * fps * 3.6) if walked.size else 0.0,
         avg_speed_kmh=distance / (seen.sum() / fps) * 3.6 if seen.any() else 0.0,
         shots=sum(hit.hitter == side for hit in hits),
         avg_shot_speed_kmh=float(np.mean(speeds)) if speeds else None,
@@ -378,6 +399,80 @@ def player_stats(
 
 
 # --- Helpers ---------------------------------------------------------------------
+
+
+def _stitch(
+    best: dict[Side, int],
+    ranked: list[tuple[Side, int]],
+    frames: IntArray,
+    tracks: IntArray,
+    feet_m: FloatArray,
+    fps: float,
+) -> dict[Side, list[int]]:
+    """Every side's best track plus the tracks that continue it after an id switch.
+
+    `ranked` has the candidate tracks of both sides, best score first, so when a
+    person who stands still and the player who keeps moving both fit the same gap the
+    player is tried first and the other is then seen in the same frames as him. A
+    track joins one side only, and is tried again every round because a person whose
+    id switched twice only fits after the first switch has been joined.
+    """
+    usable = np.isfinite(feet_m).all(axis=1)
+
+    def seen(ids: list[int]) -> tuple[IntArray, FloatArray]:
+        rows = np.flatnonzero(np.isin(tracks, ids) & usable)
+        return frames[rows], feet_m[rows]
+
+    chosen = {side: [track] for side, track in best.items()}
+    taken = set(best.values())
+    joined = True
+    while joined:
+        joined = False
+        for side, track in ranked:
+            fits = side in chosen and track not in taken
+            if fits and _continues(*seen(chosen[side]), *seen([track]), fps):
+                chosen[side].append(track)
+                taken.add(track)
+                joined = True
+    return chosen
+
+
+def _continues(
+    known_frames: IntArray,
+    known_feet: FloatArray,
+    frames: IntArray,
+    feet: FloatArray,
+    fps: float,
+) -> bool:
+    """Whether a track can be the same person as the one seen at `known_frames`.
+
+    Never in the same frame, and wherever one's sightings give way to the other's the
+    person must have been able to walk from one foot position to the other in the
+    time between, which is at most STITCH_MAX_GAP_S.
+    """
+    if np.intersect1d(known_frames, frames).size:
+        return False
+    frame = np.concatenate([known_frames, frames])
+    xy = np.concatenate([known_feet, feet])
+    new = np.arange(len(frame)) >= len(known_frames)
+    order = np.argsort(frame, kind="stable")
+    frame, xy, new = frame[order], xy[order], new[order]
+    changes = new[1:] != new[:-1]  # consecutive sightings of two different tracks
+    gap = np.diff(frame)[changes] / fps
+    jump = np.linalg.norm(np.diff(xy, axis=0), axis=1)[changes]
+    return bool(
+        (gap <= STITCH_MAX_GAP_S).all()
+        and (jump <= STITCH_SLACK_M + MAX_HUMAN_SPEED_MS * gap).all()
+    )
+
+
+def _walked_steps(feet_m: FloatArray, fps: float) -> tuple[FloatArray, BoolArray]:
+    """Per step, (N-1,): its length if it counts as walked and else 0, and whether it is
+    believable at all, which is seen at both ends and at a human speed.
+    """
+    step = np.linalg.norm(np.diff(feet_m, axis=0), axis=1)  # NaN across gaps
+    seen = step * fps <= MAX_HUMAN_SPEED_MS  # False for NaN too
+    return np.where(seen & _is_moving(feet_m, fps)[:-1], step, 0.0), seen
 
 
 def _is_moving(feet_m: FloatArray, fps: float) -> BoolArray:
