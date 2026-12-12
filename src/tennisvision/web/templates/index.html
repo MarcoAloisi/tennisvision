@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Tennis Video Analysis</title>
+    <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700&family=Roboto+Condensed:wght@400;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', path='style.css').path }}">
+    <script src="{{ url_for('static', path='app.js').path }}" defer></script>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>Tennis Video Analysis</h1>
+            <p>Powered by AI. Made by: Marco Aloisi</p>
+        </div>
+
+        <div class="upload-section">
+            <form id="upload-form"
+                  data-jobs-url="{{ url_for('create_job').path }}"
+                  data-max-bytes="{{ max_upload_bytes }}">
+                <div class="file-input-container">
+                    <input type="file"
+                           id="video-file"
+                           name="file"
+                           accept="{{ extensions | join(',') }}"
+                           hidden>
+                    <label for="video-file" class="custom-file-input">Selecciona Video</label>
+                    <button type="submit" class="analyze-btn" id="analyze-btn" disabled>
+                        Analizar Video
+                    </button>
+                </div>
+                <div class="file-name" id="file-name">Archivo no seleccionado</div>
+                <progress id="upload-progress" max="100" value="0" hidden></progress>
+            </form>
+            <div class="status" id="status" role="status" aria-live="polite"></div>
+        </div>
+
+        <div class="results" id="results" hidden>
+            <div class="video-container">
+                <video id="video-player" controls preload="metadata" playsinline>
+                    Tu navegador no puede reproducir video.
+                </video>
+            </div>
+            <div class="analysis-container">
+                <h2>Análisis del Punto</h2>
+                <div class="table-scroll">
+                    <table class="stats-table" id="stats-table"></table>
+                </div>
+                <h3>Golpes</h3>
+                <div id="shots"></div>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

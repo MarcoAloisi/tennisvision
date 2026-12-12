@@ -1,0 +1,323 @@
+:root {
+    /* Tennis-inspired color palette */
+    --tennis-green: #2B5C3B;
+    --tennis-court: #3B7C4F;
+    --tennis-ball: #CDE43A;
+    --white-line: #FFFFFF;
+    --dark-navy: #1A2A3A;
+    --accent-gold: #D4AF37;
+    --error: #B3261E;
+}
+
+[hidden] {
+    display: none !important;
+}
+
+body {
+    font-family: 'Montserrat', sans-serif;
+    margin: 0;
+    padding: 0;
+    min-height: 100vh;
+    background: linear-gradient(135deg, var(--tennis-green) 0%, var(--tennis-court) 100%);
+    color: #333;
+}
+
+.container {
+    max-width: 1200px;
+    margin: 40px auto;
+    padding: 30px;
+}
+
+.header {
+    text-align: center;
+    margin-bottom: 50px;
+    position: relative;
+}
+
+.header::after {
+    content: '🎾';
+    font-size: 2em;
+    position: absolute;
+    right: 20px;
+    top: 50%;
+    transform: translateY(-50%);
+}
+
+.header::before {
+    content: '🎾';
+    font-size: 2em;
+    position: absolute;
+    left: 20px;
+    top: 50%;
+    transform: translateY(-50%);
+}
+
+.header h1 {
+    color: var(--white-line);
+    font-family: 'Roboto Condensed', sans-serif;
+    font-size: 3em;
+    margin-bottom: 15px;
+    text-transform: uppercase;
+    letter-spacing: 2px;
+    text-shadow: 2px 2px 4px rgba(0,0,0,0.3);
+}
+
+.header p {
+    color: var(--tennis-ball);
+    font-size: 1.2em;
+    max-width: 600px;
+    margin: 0 auto;
+    font-weight: 500;
+}
+
+.upload-section {
+    background: rgba(255, 255, 255, 0.95);
+    padding: 40px;
+    border-radius: 15px;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.15);
+    text-align: center;
+    margin-bottom: 30px;
+    border: 3px solid var(--tennis-ball);
+    transition: all 0.3s ease;
+}
+
+.upload-section:hover {
+    border-color: var(--accent-gold);
+    transform: translateY(-2px);
+}
+
+.file-input-container {
+    margin: 20px 0;
+}
+
+.custom-file-input {
+    display: inline-block;
+    cursor: pointer;
+    padding: 12px 24px;
+    background: var(--dark-navy);
+    border: none;
+    border-radius: 8px;
+    font-size: 1em;
+    color: var(--white-line);
+    transition: all 0.3s ease;
+    font-weight: 600;
+}
+
+.custom-file-input:hover {
+    background: var(--tennis-green);
+    transform: translateY(-2px);
+}
+
+.analyze-btn {
+    background: var(--tennis-court);
+    color: var(--white-line);
+    border: none;
+    padding: 12px 35px;
+    font-size: 1.1em;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: all 0.3s ease;
+    margin-left: 15px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+}
+
+.analyze-btn:hover {
+    background: var(--tennis-green);
+    transform: translateY(-2px);
+}
+
+.analyze-btn:disabled {
+    background: #95a5a6;
+    cursor: not-allowed;
+    transform: none;
+}
+
+.file-name {
+    margin-top: 15px;
+    color: var(--tennis-green);
+    font-size: 0.9em;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+progress {
+    width: 100%;
+    max-width: 480px;
+    height: 14px;
+    margin-top: 20px;
+    accent-color: var(--tennis-court);
+}
+
+.status {
+    min-height: 1.4em;
+    margin-top: 20px;
+    color: var(--tennis-court);
+    font-weight: 600;
+    font-size: 1.1em;
+}
+
+.status.busy::after {
+    content: '🎾';
+    display: inline-block;
+    margin-left: 10px;
+    animation: bounce 0.6s infinite alternate;
+}
+
+.status.error {
+    color: var(--error);
+}
+
+@keyframes bounce {
+    from { transform: translateY(0); }
+    to { transform: translateY(-10px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .status.busy::after {
+        animation: none;
+    }
+}
+
+.results {
+    background: rgba(255, 255, 255, 0.95);
+    border-radius: 15px;
+    overflow: hidden;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.15);
+    border: 3px solid var(--tennis-ball);
+}
+
+.video-container {
+    width: 100%;
+    background: var(--dark-navy);
+    position: relative;
+    border-bottom: 3px solid var(--tennis-ball);
+}
+
+video {
+    width: 100%;
+    display: block;
+}
+
+.analysis-container {
+    padding: 30px;
+    background: white;
+    color: var(--dark-navy);
+}
+
+.analysis-container h2,
+.analysis-container h3 {
+    color: var(--tennis-green);
+    font-family: 'Roboto Condensed', sans-serif;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+}
+
+.analysis-container h2 {
+    margin-bottom: 20px;
+    font-size: 1.8em;
+    border-bottom: 2px solid var(--tennis-ball);
+    padding-bottom: 10px;
+}
+
+.analysis-container h3 {
+    margin: 30px 0 12px;
+    font-size: 1.3em;
+}
+
+.table-scroll {
+    overflow-x: auto;
+}
+
+.stats-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 1.05em;
+}
+
+.stats-table th,
+.stats-table td {
+    padding: 10px 14px;
+    text-align: right;
+    border-bottom: 1px solid rgba(26, 42, 58, 0.12);
+}
+
+.stats-table th:first-child {
+    text-align: left;
+}
+
+.stats-table thead th {
+    background: rgba(205, 228, 58, 0.25);
+    font-family: 'Roboto Condensed', sans-serif;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+}
+
+.stats-table tbody th {
+    font-weight: 600;
+}
+
+.shots {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.shot {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 18px;
+    width: 100%;
+    padding: 10px 14px;
+    margin-bottom: 6px;
+    background: rgba(205, 228, 58, 0.1);
+    border: 1px solid transparent;
+    border-radius: 8px;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.shot:hover,
+.shot:focus-visible {
+    border-color: var(--tennis-ball);
+    background: rgba(205, 228, 58, 0.25);
+}
+
+.shot strong {
+    min-width: 5.5em;
+}
+
+.empty {
+    margin: 0;
+    padding: 14px;
+    background: rgba(205, 228, 58, 0.1);
+    border-radius: 8px;
+}
+
+@media (max-width: 640px) {
+    .container {
+        padding: 12px;
+        margin: 12px auto;
+    }
+
+    .header h1 {
+        font-size: 2em;
+    }
+
+    .header::before,
+    .header::after {
+        display: none;
+    }
+
+    .upload-section {
+        padding: 24px 16px;
+    }
+
+    .analyze-btn {
+        margin: 12px 0 0;
+    }
+}
