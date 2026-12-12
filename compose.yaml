@@ -2,7 +2,8 @@ services:
   web:
     build: .
     ports:
-      - "8000:8000"
+      # Localhost only: the app has no authentication.
+      - "127.0.0.1:8000:8000"
     volumes:
       # The code lives in the image: rebuild with `docker compose up --build`.
       - ./models:/app/models:ro

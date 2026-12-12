@@ -63,6 +63,17 @@ uv run uvicorn tennisvision.web:app --port 8000  # app web
 uv run python -m tennisvision punto.mp4 -o anotado.webm  # un vídeo desde la terminal
 ```
 
+### Configuración
+
+| Variable | Por defecto | Qué controla |
+|---|---|---|
+| `TENNISVISION_MODELS_DIR` | `./models` | Carpeta de los pesos |
+| `TENNISVISION_DATA_DIR` | `./data` | Vídeos subidos y resultados. Se vacía al arrancar |
+| `TENNISVISION_MAX_UPLOAD_MB` | `500` | Tamaño máximo de una subida |
+| `TENNISVISION_MAX_ACTIVE_JOBS` | `3` | Análisis en cola o en curso antes de rechazar subidas nuevas |
+
+Es una app local para un usuario: no tiene autenticación, analiza los vídeos de uno en uno y guarda los análisis en memoria (se pierden al reiniciar). Compose solo la publica en `127.0.0.1`.
+
 ## Desarrollo
 
 ```bash

@@ -770,7 +770,7 @@ requires-dist = [
     { name = "lap", specifier = ">=0.5.12" },
     { name = "numpy", specifier = ">=2.1" },
     { name = "opencv-python-headless", specifier = ">=4.10" },
-    { name = "python-multipart", specifier = ">=0.0.12" },
+    { name = "python-multipart", specifier = ">=0.0.18" },
     { name = "scipy", specifier = ">=1.13" },
     { name = "torch", specifier = ">=2.5", index = "https://download.pytorch.org/whl/cpu" },
     { name = "torchvision", specifier = ">=0.20", index = "https://download.pytorch.org/whl/cpu" },

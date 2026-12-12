@@ -8,7 +8,7 @@ dependencies = [
     # Web app
     "fastapi>=0.164",  # max_body_size on routes (upload limit)
     "uvicorn>=0.32",
-    "python-multipart>=0.0.12",  # required by FastAPI for File/UploadFile
+    "python-multipart>=0.0.18",  # required by FastAPI for File/UploadFile; 0.0.18 fixes CVE-2024-53981
     "jinja2>=3.1",  # required by Jinja2Templates
     # Computer vision
     "ultralytics>=8.3",
