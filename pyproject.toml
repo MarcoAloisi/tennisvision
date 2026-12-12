@@ -16,9 +16,10 @@ dependencies = [
     "torchvision>=0.20",
     "opencv-python-headless>=4.10",
     "numpy>=2.1",
-    "pandas>=2.2",
+    "pandas>=2.2,<4",  # pandas 4 turns the ragged-row DataFrame in ball_tracker.py into an error
     "scipy>=1.13",
     "matplotlib>=3.9",
+    "lap>=0.5.12",  # ultralytics .track() imports it and pip-installs it at runtime if missing
     # Google Cloud (genai/genai.py uses vertexai.generative_models)
     "google-auth>=2.35",
     "google-cloud-storage>=2.18",
@@ -33,9 +34,9 @@ dev = [
 [tool.uv]
 # Application, not a library: the project itself is not built or installed, only its dependencies.
 package = false
-# ultralytics depends on opencv-python; replace it with the headless build
-# (no GUI, no libGL needed) so the Docker image needs no apt packages.
-override-dependencies = ["opencv-python ; sys_platform == 'never'"]
+# ultralytics depends on opencv-python; exclude it so cv2 comes only from the
+# headless build (no GUI, no libGL), and the Docker image needs no apt packages.
+exclude-dependencies = ["opencv-python"]
 
 [tool.uv.sources]
 torch = { index = "pytorch-cpu" }
