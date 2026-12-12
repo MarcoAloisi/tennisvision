@@ -16,6 +16,8 @@ import torch
 from torchvision import models, transforms
 from ultralytics import YOLO
 from ultralytics.engine.results import Results
+from ultralytics.utils import YAML
+from ultralytics.utils.checks import check_yaml
 
 from tennisvision import detection
 from tennisvision.court import KEYPOINTS_M
@@ -120,7 +122,7 @@ def fit_recorder(monkeypatch: pytest.MonkeyPatch) -> list[np.ndarray]:
     """Replace fit_calibration with one that records its input and returns SENTINEL."""
     received: list[np.ndarray] = []
 
-    def fit(keypoints_px: np.ndarray) -> CourtCalibration:
+    def fit(keypoints_px: np.ndarray, image_size: tuple[int, int]) -> CourtCalibration:
         received.append(keypoints_px)
         return SENTINEL
 
@@ -185,6 +187,21 @@ def test_a_keypoint_missing_in_one_frame_still_gets_a_value(serve, fit_recorder)
     assert np.isnan(fitted[7]).all()
 
 
+def test_calibration_is_told_the_frame_size(serve, monkeypatch):
+    serve(8, VideoMeta(fps=25.0, width=1920, height=1080, frame_count=8))
+    sizes = []
+
+    def fit(keypoints_px: np.ndarray, image_size: tuple[int, int]) -> CourtCalibration:
+        sizes.append(image_size)
+        return SENTINEL
+
+    monkeypatch.setattr(detection, "fit_calibration", fit)
+
+    detect(VIDEO, fake_detectors()[0])
+
+    assert sizes == [(1920, 1080)]
+
+
 def test_one_gross_outlier_frame_does_not_move_the_real_calibration(serve):
     serve(8)
     offsets = [0.0, 0.0, 0.0, 0.0, 300.0]
@@ -220,6 +237,29 @@ def test_video_shorter_than_the_calibration_window(serve, fit_recorder):
     assert len(result.people) == 3
 
 
+def test_decoding_far_fewer_frames_than_the_container_claims_warns(
+    serve, fit_recorder, caplog
+):
+    serve(50, VideoMeta(fps=25.0, width=W, height=H, frame_count=100))
+
+    with caplog.at_level("WARNING", logger=detection.__name__):
+        result = detect(VIDEO, fake_detectors()[0])
+
+    assert len(result.people) == 50
+    assert "50 of the 100 frames" in caplog.text
+
+
+def test_a_slightly_off_container_frame_count_does_not_warn(
+    serve, fit_recorder, caplog
+):
+    serve(92, VideoMeta(fps=25.0, width=W, height=H, frame_count=100))
+
+    with caplog.at_level("WARNING", logger=detection.__name__):
+        detect(VIDEO, fake_detectors()[0])
+
+    assert caplog.records == []
+
+
 def test_video_without_frames_is_an_error(serve, fit_recorder):
     serve(0)
 
@@ -232,7 +272,7 @@ def test_a_court_that_cannot_be_fitted_fails_before_the_rest_of_the_video(
 ):
     serve(50)
 
-    def fit(keypoints_px: np.ndarray) -> CourtCalibration:
+    def fit(keypoints_px: np.ndarray, image_size: tuple[int, int]) -> CourtCalibration:
         raise VideoFailure("no court")
 
     monkeypatch.setattr(detection, "fit_calibration", fit)
@@ -446,6 +486,27 @@ def test_loaded_detectors_run_on_a_frame(models_dir):
         assert all(isinstance(p, PersonDetection) for p in people)
         assert ball is None or isinstance(ball, BallDetection)
         assert detectors.court(frame).shape == (14, 2)
+
+
+def test_people_tracking_keeps_low_confidence_boxes_for_the_tracker(
+    models_dir, monkeypatch
+):
+    seen = {}
+
+    def predict(self, source=None, stream=False, **kwargs):
+        seen.update(kwargs)
+        return [result_from_rows([], columns=6)]
+
+    monkeypatch.setattr(YOLO, "predict", predict)
+    people = load_detectors(models_dir).people
+
+    people(np.zeros((H, W, 3), np.uint8))
+
+    # BoT-SORT only gets to rescue a blurred or occluded player in its second stage,
+    # which takes boxes scoring between track_low_thresh and track_high_thresh.
+    tracker = YAML.load(check_yaml(seen["tracker"]))
+    assert seen["conf"] <= tracker["track_low_thresh"]
+    assert seen["classes"] == [0]
 
 
 def test_detect_reads_a_real_video_file(tmp_path, fit_recorder):

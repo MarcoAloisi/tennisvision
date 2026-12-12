@@ -4,6 +4,7 @@ Each model is wrapped as a plain function from a BGR frame to a domain type, so 
 rest of the pipeline never sees ultralytics or torch, and tests can swap in fakes.
 """
 
+import logging
 import warnings
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -27,6 +28,8 @@ from tennisvision.domain import (
 )
 from tennisvision.video import iter_frames, read_meta
 
+logger = logging.getLogger(__name__)
+
 Frame = np.ndarray  # BGR, as OpenCV reads it
 
 # File names of the v1 weights; load_detectors looks for exactly these.
@@ -35,7 +38,10 @@ BALL_WEIGHTS = "yolo11v2_best.pt"
 COURT_WEIGHTS = "keypoints_model_v5.pth"
 
 PERSON_CLASS = 0  # "person" in COCO, which yolo11x was trained on
-PERSON_MIN_CONFIDENCE = 0.25  # what v1 ran at (the ultralytics default of the time)
+# No `conf` is passed to track(): ultralytics then uses 0.1, not the 0.25 of predict(),
+# so BoT-SORT also receives the low-confidence boxes of blurred or occluded players for
+# its second association stage (track_low_thresh 0.1 in botsort.yaml). That is what v1
+# ran with. A conf of 0.25 starves that stage, tracks break and ids switch.
 # ultralytics changed its default tracker between releases (the 8.4 default uses ReID
 # features and a stricter new-track threshold); v1's tracks came from BoT-SORT.
 PEOPLE_TRACKER = "botsort.yaml"
@@ -45,6 +51,9 @@ COURT_MODEL_SIZE = 224  # input side the keypoint model was trained at
 # The camera is static within a point, so the court is found once, from the median of
 # the first few frames, which absorbs a single bad prediction.
 COURT_CALIBRATION_FRAMES = 5
+# The container's frame count is an estimate, but decoding far fewer frames than it
+# claims means the file broke part-way through.
+MIN_DECODED_FRACTION = 0.9
 
 PeopleDetector = Callable[[Frame], list[PersonDetection]]
 BallDetector = Callable[[Frame], BallDetection | None]
@@ -139,7 +148,6 @@ def load_detectors(models_dir: Path) -> Detectors:
             frame,
             persist=True,
             classes=[PERSON_CLASS],
-            conf=PERSON_MIN_CONFIDENCE,
             tracker=PEOPLE_TRACKER,
             verbose=False,
         )
@@ -162,12 +170,14 @@ def load_detectors(models_dir: Path) -> Detectors:
     )
 
 
-def _calibrate(samples: list[FloatArray]) -> CourtCalibration:
+def _calibrate(
+    samples: list[FloatArray], image_size: tuple[int, int]
+) -> CourtCalibration:
     with warnings.catch_warnings():
         # A keypoint missing in every sample stays NaN for fit_calibration to handle.
         warnings.simplefilter("ignore", RuntimeWarning)
         keypoints = np.nanmedian(np.stack(samples), axis=0)
-    return fit_calibration(keypoints)
+    return fit_calibration(keypoints, image_size)
 
 
 def detect(video_path: Path, detectors: Detectors) -> Detections:
@@ -177,6 +187,7 @@ def detect(video_path: Path, detectors: Detectors) -> Detections:
     frame count is only an estimate, so the meta is corrected to match.
     """
     meta = read_meta(video_path)
+    image_size = (meta.width, meta.height)
     detectors.reset_tracking()
 
     people: list[list[PersonDetection]] = []
@@ -189,14 +200,23 @@ def detect(video_path: Path, detectors: Detectors) -> Detections:
             court_samples.append(detectors.court(frame))
             if len(court_samples) == COURT_CALIBRATION_FRAMES:
                 # Fail now, not after minutes of player detection on a video with no court.
-                calibration = _calibrate(court_samples)
+                calibration = _calibrate(court_samples, image_size)
         people.append(detectors.people(frame))
         ball.append(detectors.ball(frame))
 
     if not people:
         raise ValueError(f"no frames could be read from {video_path}")
     if calibration is None:  # the video is shorter than COURT_CALIBRATION_FRAMES
-        calibration = _calibrate(court_samples)
+        calibration = _calibrate(court_samples, image_size)
+
+    if len(people) < MIN_DECODED_FRACTION * meta.frame_count:
+        # A decode error mid-file ends the stream early; the rest of the video is lost.
+        logger.warning(
+            "decoded %d of the %d frames %s reports; the analysis covers only those",
+            len(people),
+            meta.frame_count,
+            video_path,
+        )
 
     return Detections(
         meta=replace(meta, frame_count=len(people)),

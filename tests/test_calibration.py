@@ -39,6 +39,7 @@ GROUND_M = np.array(
 )
 GROUND_PX = to_pixels(GROUND_M)
 
+IMAGE_SIZE = (1280, 720)
 TOLERANCE_M = 0.15
 SEEDS = range(5)
 
@@ -54,7 +55,7 @@ def worst_court_error_m(calibration):
 
 
 def test_exact_keypoints_recover_the_mapping():
-    calibration = fit_calibration(TRUE_KEYPOINTS_PX)
+    calibration = fit_calibration(TRUE_KEYPOINTS_PX, IMAGE_SIZE)
 
     assert worst_court_error_m(calibration) < 1e-3
     assert calibration.reprojection_error_px < 1e-3
@@ -64,7 +65,7 @@ def test_exact_keypoints_recover_the_mapping():
 
 @pytest.mark.parametrize("seed", SEEDS)
 def test_pixel_noise_stays_within_tolerance(seed):
-    calibration = fit_calibration(noisy(seed))
+    calibration = fit_calibration(noisy(seed), IMAGE_SIZE)
 
     assert worst_court_error_m(calibration) < TOLERANCE_M
     assert 0.0 < calibration.reprojection_error_px < 2.0
@@ -72,7 +73,7 @@ def test_pixel_noise_stays_within_tolerance(seed):
 
 @pytest.mark.parametrize("seed", SEEDS)
 def test_returned_keypoints_are_the_clean_reference_set(seed):
-    calibration = fit_calibration(noisy(seed))
+    calibration = fit_calibration(noisy(seed), IMAGE_SIZE)
 
     # Drawn from the fitted mapping, so they land exactly on the reference court...
     np.testing.assert_allclose(
@@ -90,7 +91,7 @@ def test_badly_predicted_keypoints_are_ignored(outliers):
     offsets = np.array([[70.0, -50.0], [-90.0, 40.0], [30.0, 110.0]])
     keypoints[outliers] += offsets[: len(outliers)]
 
-    calibration = fit_calibration(keypoints)
+    calibration = fit_calibration(keypoints, IMAGE_SIZE)
 
     assert worst_court_error_m(calibration) < TOLERANCE_M
     # The error is measured over the keypoints that were trusted, so it stays at noise level.
@@ -105,7 +106,7 @@ def test_missing_keypoints_are_skipped():
     keypoints = noisy(seed=1)
     keypoints[[2, 3, 5, 7]] = np.nan
 
-    calibration = fit_calibration(keypoints)
+    calibration = fit_calibration(keypoints, IMAGE_SIZE)
 
     assert worst_court_error_m(calibration) < TOLERANCE_M
     assert np.isfinite(calibration.keypoints_px).all()
@@ -116,7 +117,7 @@ def test_missing_keypoints_and_outliers_together():
     keypoints[[2, 3, 5, 7]] = np.nan
     keypoints[8] += [80.0, -60.0]
 
-    calibration = fit_calibration(keypoints)
+    calibration = fit_calibration(keypoints, IMAGE_SIZE)
 
     assert worst_court_error_m(calibration) < TOLERANCE_M
 
@@ -126,7 +127,7 @@ def test_four_well_spread_keypoints_are_enough():
     corners = [0, 1, 2, 3]
     keypoints[corners] = TRUE_KEYPOINTS_PX[corners]
 
-    calibration = fit_calibration(keypoints)
+    calibration = fit_calibration(keypoints, IMAGE_SIZE)
 
     assert worst_court_error_m(calibration) < 1e-3
 
@@ -137,7 +138,7 @@ def test_fewer_than_four_keypoints_is_an_error(found):
     keypoints[:found] = TRUE_KEYPOINTS_PX[:found]
 
     with pytest.raises(CalibrationError):
-        fit_calibration(keypoints)
+        fit_calibration(keypoints, IMAGE_SIZE)
 
 
 def test_keypoints_on_one_image_line_are_an_error():
@@ -145,7 +146,7 @@ def test_keypoints_on_one_image_line_are_an_error():
     collinear = np.column_stack([along, 0.3 * along + 50.0])
 
     with pytest.raises(CalibrationError):
-        fit_calibration(collinear)
+        fit_calibration(collinear, IMAGE_SIZE)
 
 
 def test_court_seen_edge_on_is_an_error():
@@ -154,7 +155,7 @@ def test_court_seen_edge_on_is_an_error():
     squashed = TRUE_KEYPOINTS_PX * [1.0, 1e-6] + [0.0, 360.0]
 
     with pytest.raises(CalibrationError):
-        fit_calibration(squashed)
+        fit_calibration(squashed, IMAGE_SIZE)
 
 
 def test_keypoints_on_one_court_line_are_an_error():
@@ -164,7 +165,7 @@ def test_keypoints_on_one_court_line_are_an_error():
     keypoints[baseline] = TRUE_KEYPOINTS_PX[baseline]
 
     with pytest.raises(CalibrationError):
-        fit_calibration(keypoints)
+        fit_calibration(keypoints, IMAGE_SIZE)
 
 
 def test_random_keypoints_are_an_error():
@@ -175,7 +176,7 @@ def test_random_keypoints_are_an_error():
         random_px = rng.uniform([0, 0], [1280, 720], TRUE_KEYPOINTS_PX.shape)
 
         with pytest.raises(CalibrationError):
-            fit_calibration(random_px)
+            fit_calibration(random_px, IMAGE_SIZE)
 
 
 @pytest.mark.parametrize(
@@ -188,18 +189,65 @@ def test_random_keypoints_are_an_error():
 )
 def test_far_baseline_below_the_near_one_is_an_error(upside_down):
     with pytest.raises(CalibrationError):
-        fit_calibration(upside_down)
+        fit_calibration(upside_down, IMAGE_SIZE)
 
 
 def test_mirrored_court_is_an_error():
     mirrored = TRUE_KEYPOINTS_PX * [-1.0, 1.0] + [1280.0, 0.0]
 
     with pytest.raises(CalibrationError):
-        fit_calibration(mirrored)
+        fit_calibration(mirrored, IMAGE_SIZE)
+
+
+@pytest.mark.parametrize("width", [1280, 1920, 3840])
+def test_the_same_model_error_is_accepted_at_every_resolution(width):
+    # The model predicts on a 224 grid scaled up to the frame, so one grid pixel of error
+    # is width / 224 pixels. A 1 grid-pixel sigma must calibrate at any frame size.
+    height = width * 9 // 16
+    camera = cv2.getPerspectiveTransform(
+        KEYPOINTS_M[[0, 1, 2, 3]].astype(np.float32),
+        np.float32([[430, 150], [850, 150], [200, 650], [1080, 650]]) * width / 1280,
+    )
+    true = cv2.perspectiveTransform(KEYPOINTS_M.reshape(-1, 1, 2), camera).reshape(
+        -1, 2
+    )
+    rng = np.random.default_rng(0)
+    sigma_px = 1.0 * width / 224
+
+    fitted = 0
+    for _ in range(40):
+        try:
+            fit_calibration(
+                true + rng.normal(0.0, sigma_px, true.shape), (width, height)
+            )
+            fitted += 1
+        except CalibrationError:
+            pass
+
+    assert fitted == 40
+
+
+def test_keypoints_20_grid_pixels_off_are_still_outliers():
+    # The threshold grows with the frame but must not swallow a keypoint that the model
+    # got really wrong: 20 grid px is 114 px of a 1280-wide frame.
+    keypoints = TRUE_KEYPOINTS_PX.copy()
+    keypoints[[3, 9, 12]] += 20 * 1280 / 224
+
+    calibration = fit_calibration(keypoints, IMAGE_SIZE)
+
+    assert worst_court_error_m(calibration) < TOLERANCE_M
+
+
+@pytest.mark.parametrize("size", [(0, 720), (1280, 0), (-1, -1)])
+def test_a_degenerate_image_size_is_a_caller_bug(size):
+    with pytest.raises(ValueError) as raised:
+        fit_calibration(TRUE_KEYPOINTS_PX, size)
+
+    assert not isinstance(raised.value, CalibrationError)
 
 
 def test_side_of_follows_the_net():
-    calibration = fit_calibration(noisy(seed=3))
+    calibration = fit_calibration(noisy(seed=3), IMAGE_SIZE)
 
     far_feet = to_pixels([[0.0, 0.5], [-4.0, 9.0], [4.0, 3.0]])
     near_feet = to_pixels([[0.0, -0.5], [4.0, -9.0], [-4.0, -3.0]])
@@ -210,6 +258,6 @@ def test_side_of_follows_the_net():
 
 def test_wrong_shape_is_a_caller_bug_not_a_calibration_failure():
     with pytest.raises(ValueError) as raised:
-        fit_calibration(np.zeros((13, 2)))
+        fit_calibration(np.zeros((13, 2)), IMAGE_SIZE)
 
     assert not isinstance(raised.value, CalibrationError)
