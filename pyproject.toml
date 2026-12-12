@@ -28,12 +28,15 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "pytest>=8.3",
     "ruff>=0.8",
 ]
 
+[build-system]
+requires = ["uv_build>=0.10.9,<0.11"]
+build-backend = "uv_build"
+
 [tool.uv]
-# Application, not a library: the project itself is not built or installed, only its dependencies.
-package = false
 # ultralytics depends on opencv-python; exclude it so cv2 comes only from the
 # headless build (no GUI, no libGL), and the Docker image needs no apt packages.
 exclude-dependencies = ["opencv-python"]
@@ -49,8 +52,7 @@ explicit = true
 
 [tool.ruff]
 target-version = "py313"
-# The code lives in app/ as top-level packages.
-src = ["app"]
+src = ["src", "app"]
 
 [tool.ruff.lint]
 # Explicit so the rule set does not change when ruff changes its defaults:
@@ -65,3 +67,7 @@ select = ["E4", "E7", "E9", "F", "I", "UP"]
 "app/utils/bbox_utils.py" = ["F811"]
 # Pre-existing bug: KeypointDataset.__getitem__ reads `items["kps"]` but the variable is `item`.
 "app/training/tcourt_training.ipynb" = ["F821"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--strict-markers"]
