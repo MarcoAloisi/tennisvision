@@ -1,5 +1,6 @@
 """The web app: upload a video, follow its analysis job, watch the result."""
 
+import logging
 import os
 import shutil
 import uuid
@@ -37,7 +38,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
+        # No-op when the host (uvicorn, pytest) already configured logging.
+        logging.basicConfig(level=logging.INFO)
         jobs_dir.mkdir(parents=True, exist_ok=True)
+        # The job store is in memory and starts empty, so whatever is on disk from
+        # a previous run is an orphan nobody can reach.
+        for orphan in jobs_dir.iterdir():
+            if orphan.is_dir():
+                shutil.rmtree(orphan, ignore_errors=True)
         yield
         runner.close()
 
@@ -70,10 +78,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         responses={
             400: {"description": "Empty file"},
             413: {"description": "Upload larger than the configured limit"},
+            429: {"description": "Too many jobs queued or running"},
             415: {"description": "Not a supported video extension"},
         },
     )
     def create_job(file: UploadFile, request: Request) -> JobResponse:
+        # Checked before anything is written, so a refused upload costs no disk.
+        if store.active_count() >= settings.max_active_jobs:
+            raise HTTPException(
+                status.HTTP_429_TOO_MANY_REQUESTS,
+                "Hay demasiados análisis en curso. Inténtalo de nuevo en unos minutos.",
+            )
         # Only used to pick from VIDEO_TYPES. Nothing the client sent ends up in a path.
         extension = os.path.splitext(file.filename or "")[1].lower()
         if extension not in VIDEO_TYPES:

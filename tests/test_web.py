@@ -4,6 +4,7 @@ The fakes replace the tennisvision.detection and tennisvision.pipeline modules, 
 these tests need no weights, no torch and no real video.
 """
 
+import dataclasses
 import logging
 import sys
 import threading
@@ -14,6 +15,7 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
+from tennisvision.calibration import CalibrationError
 from tennisvision.domain import (
     Analysis,
     BallTrack,
@@ -250,7 +252,7 @@ def test_client_filename_does_not_choose_where_the_upload_is_stored(
     [stored] = pipeline.inputs
     assert stored.parent.parent == settings.data_dir / "jobs"
     assert "escape" not in stored.name
-    assert stored.read_bytes() == VIDEO
+    assert not stored.exists()  # the input is deleted once the job is over
     assert list(tmp_path.rglob("escape*")) == []
     assert not (tmp_path.parent / "escape.mp4").exists()
 
@@ -295,7 +297,7 @@ def test_missing_weights_fail_the_job_but_not_the_app(client, pipeline):
     job = finished(client, upload(client).json()["id"])
 
     assert job["status"] == "failed"
-    assert "ball.pt" in job["error"]
+    assert job["error"] == "Faltan los pesos de los modelos en el servidor."
     assert job["result"] is None
     assert client.get("/").status_code == 200
 
@@ -324,9 +326,124 @@ def test_pipeline_error_fails_the_job_and_is_logged_with_its_traceback(
         job = finished(client, upload(client).json()["id"])
 
     assert job["status"] == "failed"
-    assert job["error"] == "court not found in the video"
+    assert job["error"] == "No se pudo leer el vídeo."
     [record] = [r for r in caplog.records if r.levelno == logging.ERROR]
     assert record.exc_info[0] is ValueError
+
+
+@pytest.mark.parametrize(
+    ("where", "error", "message"),
+    [
+        (
+            "weights_error",
+            FileNotFoundError("missing model weights: {path}/ball.pt"),
+            "Faltan los pesos de los modelos en el servidor.",
+        ),
+        (
+            "run_error",
+            CalibrationError("no court in {path}/point.mp4"),
+            "No se encontró la pista en el vídeo. "
+            "Hace falta un plano fijo de la pista completa.",
+        ),
+        (
+            "run_error",
+            ValueError("cannot decode {path}/point.mp4 as video"),
+            "No se pudo leer el vídeo.",
+        ),
+        (
+            "run_error",
+            FileNotFoundError("video not found: {path}/point.mp4"),
+            "Error interno al analizar el vídeo.",
+        ),
+        (
+            "run_error",
+            RuntimeError("CUDA out of memory at {path}"),
+            "Error interno al analizar el vídeo.",
+        ),
+    ],
+)
+def test_failures_are_reported_in_spanish_without_leaking_paths(
+    client, pipeline, settings, where, error, message
+):
+    secret = str(settings.data_dir.resolve())
+    error.args = (error.args[0].format(path=secret),)
+    setattr(pipeline, where, error)
+
+    job = finished(client, upload(client).json()["id"])
+
+    assert job["status"] == "failed"
+    assert job["error"] == message
+    assert secret not in str(job)
+
+
+def test_input_is_deleted_when_the_job_is_done_and_the_video_is_still_served(
+    client, pipeline
+):
+    job = finished(client, upload(client).json()["id"])
+
+    assert job["status"] == "done"
+    [stored] = pipeline.inputs
+    assert not stored.exists()
+    assert client.get(job["result"]["video_url"]).content == b"annotated:" + VIDEO
+
+
+def test_input_is_deleted_when_the_job_fails(client, pipeline):
+    pipeline.run_error = ValueError("unreadable")
+
+    job = finished(client, upload(client).json()["id"])
+
+    assert job["status"] == "failed"
+    [stored] = pipeline.inputs
+    assert not stored.exists()
+
+
+def test_input_is_deleted_when_the_weights_are_missing(client, pipeline, settings):
+    pipeline.weights_error = FileNotFoundError("ball.pt")
+
+    job = finished(client, upload(client).json()["id"])
+
+    assert job["status"] == "failed"
+    assert [p for p in (settings.data_dir / "jobs").rglob("input*")] == []
+
+
+def test_directories_left_by_a_previous_run_are_removed_at_startup(settings, pipeline):
+    orphan = settings.data_dir / "jobs" / "0123456789abcdef"
+    orphan.mkdir(parents=True)
+    (orphan / "annotated.webm").write_bytes(b"old")
+
+    with TestClient(create_app(settings)):
+        assert list((settings.data_dir / "jobs").iterdir()) == []
+
+
+def test_uploads_are_refused_with_429_when_the_active_jobs_cap_is_reached(
+    settings, pipeline
+):
+    pipeline.gate = threading.Event()
+    capped = dataclasses.replace(settings, max_active_jobs=2)
+    with TestClient(create_app(capped)) as client:
+        first = upload(client).json()["id"]
+        wait_for(client, first, {"running"})
+        second = upload(client).json()["id"]  # queued behind the first
+
+        refused = upload(client)
+        assert refused.status_code == 429
+        assert refused.json()["detail"].startswith("Hay demasiados análisis")
+        assert len(list((settings.data_dir / "jobs").iterdir())) == 2
+
+        pipeline.gate.set()
+        assert finished(client, first)["status"] == "done"
+        assert finished(client, second)["status"] == "done"
+        assert upload(client).status_code == 202
+
+
+def test_failed_jobs_do_not_count_towards_the_cap(settings, pipeline):
+    pipeline.run_error = ValueError("unreadable")
+    capped = dataclasses.replace(settings, max_active_jobs=1)
+    with TestClient(create_app(capped)) as client:
+        for _ in range(2):
+            response = upload(client)
+            assert response.status_code == 202
+            assert finished(client, response.json()["id"])["status"] == "failed"
 
 
 def test_failed_job_does_not_stop_the_next_one(client, pipeline):
@@ -352,12 +469,14 @@ def test_settings_come_from_the_environment(monkeypatch, tmp_path):
     monkeypatch.setenv("TENNISVISION_DATA_DIR", str(tmp_path / "d"))
     monkeypatch.setenv("TENNISVISION_MODELS_DIR", str(tmp_path / "m"))
     monkeypatch.setenv("TENNISVISION_MAX_UPLOAD_MB", "7")
+    monkeypatch.setenv("TENNISVISION_MAX_ACTIVE_JOBS", "5")
 
     settings = Settings.from_env()
 
     assert settings.data_dir == tmp_path / "d"
     assert settings.models_dir == tmp_path / "m"
     assert settings.max_upload_bytes == 7 * 1024 * 1024
+    assert settings.max_active_jobs == 5
 
 
 def test_settings_defaults(monkeypatch):
@@ -365,6 +484,7 @@ def test_settings_defaults(monkeypatch):
         "TENNISVISION_DATA_DIR",
         "TENNISVISION_MODELS_DIR",
         "TENNISVISION_MAX_UPLOAD_MB",
+        "TENNISVISION_MAX_ACTIVE_JOBS",
     ):
         monkeypatch.delenv(name, raising=False)
 
@@ -373,3 +493,4 @@ def test_settings_defaults(monkeypatch):
     assert settings.data_dir.name == "data"
     assert settings.models_dir.name == "models"
     assert settings.max_upload_bytes == 500 * 1024 * 1024
+    assert settings.max_active_jobs == 3

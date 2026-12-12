@@ -23,6 +23,13 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+# What the client is told when a job fails. Never the exception text: it is English
+# and carries absolute paths. The traceback goes to the log instead.
+MISSING_WEIGHTS = "Faltan los pesos de los modelos en el servidor."
+NO_COURT = "No se encontró la pista en el vídeo. Hace falta un plano fijo de la pista completa."
+UNREADABLE_VIDEO = "No se pudo leer el vídeo."
+INTERNAL_ERROR = "Error interno al analizar el vídeo."
+
 
 class JobState(StrEnum):
     QUEUED = "queued"
@@ -76,6 +83,13 @@ class JobStore:
         with self._lock:
             return self._jobs.get(job_id)
 
+    def active_count(self) -> int:
+        with self._lock:
+            return sum(
+                job.state in (JobState.QUEUED, JobState.RUNNING)
+                for job in self._jobs.values()
+            )
+
     def start(self, job_id: str) -> Job:
         return self._move(job_id, JobState.RUNNING)
 
@@ -126,16 +140,37 @@ class JobRunner:
         try:
             # Imported here so the app starts, and serves the page, without torch
             # loaded and without weights on disk.
+            from tennisvision.calibration import CalibrationError
             from tennisvision.detection import load_detectors
             from tennisvision.pipeline import run
 
-            if self._detectors is None:
-                # A failed load is not cached: drop the weights in and upload again.
-                self._detectors = load_detectors(self._models_dir)
-            analysis, video_path = run(job.input_path, job.output_path, self._detectors)
-        except Exception as exc:
+            try:
+                if self._detectors is None:
+                    # A failed load is not cached: drop the weights in and upload again.
+                    self._detectors = load_detectors(self._models_dir)
+            except FileNotFoundError:
+                logger.exception("job %s failed: model weights missing", job_id)
+                outcome: JobResult | str = MISSING_WEIGHTS
+            else:
+                try:
+                    analysis, video_path = run(
+                        job.input_path, job.output_path, self._detectors
+                    )
+                    outcome = JobResult(analysis, video_path)
+                except CalibrationError:  # before ValueError, which it subclasses
+                    logger.exception("job %s failed: no court found", job_id)
+                    outcome = NO_COURT
+                except ValueError:
+                    logger.exception("job %s failed: unreadable video", job_id)
+                    outcome = UNREADABLE_VIDEO
+        except Exception:
             logger.exception("job %s failed", job_id)
-            self._store.fail(job_id, str(exc) or type(exc).__name__)
-        else:
-            self._store.finish(job_id, JobResult(analysis, video_path))
+            outcome = INTERNAL_ERROR
+        # The upload is only an input: free the disk before anyone can see the job
+        # finish, so a finished job never still holds it.
+        job.input_path.unlink(missing_ok=True)
+        if isinstance(outcome, JobResult):
+            self._store.finish(job_id, outcome)
             logger.info("job %s done in %.1f s", job_id, time.perf_counter() - started)
+        else:
+            self._store.fail(job_id, outcome)

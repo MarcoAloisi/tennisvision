@@ -55,8 +55,10 @@ function formatNumber(value, decimals, unit) {
 }
 
 function formatTime(seconds) {
-    const minutes = Math.floor(seconds / 60);
-    return minutes + ":" + (seconds - minutes * 60).toFixed(1).padStart(4, "0");
+    // Round to tenths first, or 59.96 would print as "0:60.0".
+    const tenths = Math.round(seconds * 10);
+    const minutes = Math.floor(tenths / 600);
+    return minutes + ":" + ((tenths - minutes * 600) / 10).toFixed(1).padStart(4, "0");
 }
 
 function validate(file) {
