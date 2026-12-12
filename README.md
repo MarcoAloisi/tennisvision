@@ -53,7 +53,7 @@ Tambien es necesario hacer credenciales de google cloud para usar vertexapi , bu
 Una vez te crees tu proyecto tienes que hacer credenciales de un Service Accounts. 
 Luego dentro de tu service account te vas al apartado de Keys y generas tu Json. Ese Json lo pones en la raiz del directorio /app
 Luego el nombre de tu archivo json tiene que ponerlo en el compose.yaml (en la raiz del repo) en la linea: - ./app/rich-suprstate-442213-c5-77b993f9b67b.json:/app/rich-suprstate-442213-c5-77b993f9b67b.json
-cambias el (rich-suprstate-442213-c5-77b993f9b67b) por el tuyo y tambien en el main.py en la linea de CREDENTIALS_PATH = os.path.join(os.path.dirname(__file__), "rich-suprstate-442213-c5-77b993f9b67b.json")
+cambias el (rich-suprstate-442213-c5-77b993f9b67b) por el tuyo y tambien en `app/main.py`, en la linea `credentials_path = "rich-suprstate-442213-c5-7550f7495a7a.json"`.
 
 
 Los notebooks de entrenamiento están en `app/training/`.
