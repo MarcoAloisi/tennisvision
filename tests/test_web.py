@@ -436,6 +436,35 @@ def test_uploads_are_refused_with_429_when_the_active_jobs_cap_is_reached(
         assert upload(client).status_code == 202
 
 
+def test_concurrent_uploads_cannot_both_pass_the_cap(settings, pipeline, monkeypatch):
+    # Hold the first upload in its disk copy; a second upload arriving meanwhile
+    # must already see the slot as taken.
+    import tennisvision.web.api as api
+
+    copying, release = threading.Event(), threading.Event()
+    real_copy = api.shutil.copyfileobj
+
+    def slow_copy(*args, **kwargs):
+        copying.set()
+        release.wait(5)
+        return real_copy(*args, **kwargs)
+
+    monkeypatch.setattr(api.shutil, "copyfileobj", slow_copy)
+    capped = dataclasses.replace(settings, max_active_jobs=1)
+    with TestClient(create_app(capped)) as client:
+        first = {}
+        thread = threading.Thread(target=lambda: first.update(r=upload(client)))
+        thread.start()
+        assert copying.wait(5)
+        monkeypatch.setattr(api.shutil, "copyfileobj", real_copy)
+
+        assert upload(client).status_code == 429
+
+        release.set()
+        thread.join(5)
+        assert first["r"].status_code == 202
+
+
 def test_failed_jobs_do_not_count_towards_the_cap(settings, pipeline):
     pipeline.run_error = ValueError("unreadable")
     capped = dataclasses.replace(settings, max_active_jobs=1)

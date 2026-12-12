@@ -75,9 +75,17 @@ class JobStore:
         self._jobs: dict[str, Job] = {}
         self._lock = threading.Lock()
 
-    def add(self, job: Job) -> None:
+    def add_if_room(self, job: Job, max_active: int) -> bool:
+        """Count and add under one lock, so concurrent uploads cannot all pass the cap."""
         with self._lock:
+            if self._active() >= max_active:
+                return False
             self._jobs[job.id] = job
+            return True
+
+    def discard(self, job_id: str) -> None:
+        with self._lock:
+            self._jobs.pop(job_id, None)
 
     def get(self, job_id: str) -> Job | None:
         with self._lock:
@@ -85,10 +93,13 @@ class JobStore:
 
     def active_count(self) -> int:
         with self._lock:
-            return sum(
-                job.state in (JobState.QUEUED, JobState.RUNNING)
-                for job in self._jobs.values()
-            )
+            return self._active()
+
+    def _active(self) -> int:
+        return sum(
+            job.state in (JobState.QUEUED, JobState.RUNNING)
+            for job in self._jobs.values()
+        )
 
     def start(self, job_id: str) -> Job:
         return self._move(job_id, JobState.RUNNING)

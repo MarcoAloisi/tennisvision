@@ -83,12 +83,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         },
     )
     def create_job(file: UploadFile, request: Request) -> JobResponse:
-        # Checked before anything is written, so a refused upload costs no disk.
-        if store.active_count() >= settings.max_active_jobs:
-            raise HTTPException(
-                status.HTTP_429_TOO_MANY_REQUESTS,
-                "Hay demasiados análisis en curso. Inténtalo de nuevo en unos minutos.",
-            )
         # Only used to pick from VIDEO_TYPES. Nothing the client sent ends up in a path.
         extension = os.path.splitext(file.filename or "")[1].lower()
         if extension not in VIDEO_TYPES:
@@ -99,9 +93,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
         job_id = uuid.uuid4().hex
         job_dir = jobs_dir / job_id
-        job_dir.mkdir(parents=True)
         input_path = job_dir / f"input{extension}"
+        job = Job(
+            id=job_id,
+            state=JobState.QUEUED,
+            input_path=input_path,
+            output_path=job_dir / "annotated.mp4",
+        )
+        # The slot is reserved before the copy, which takes seconds: a separate
+        # check-then-add would let concurrent uploads all pass the cap.
+        if not store.add_if_room(job, settings.max_active_jobs):
+            raise HTTPException(
+                status.HTTP_429_TOO_MANY_REQUESTS,
+                "Hay demasiados análisis en curso. Inténtalo de nuevo en unos minutos.",
+            )
         try:
+            job_dir.mkdir(parents=True)
             with input_path.open("wb") as out:
                 shutil.copyfileobj(file.file, out, COPY_CHUNK_BYTES)
             if input_path.stat().st_size == 0:
@@ -109,16 +116,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     status.HTTP_400_BAD_REQUEST, "El archivo está vacío"
                 )
         except BaseException:
+            store.discard(job_id)
             shutil.rmtree(job_dir, ignore_errors=True)
             raise
 
-        job = Job(
-            id=job_id,
-            state=JobState.QUEUED,
-            input_path=input_path,
-            output_path=job_dir / "annotated.mp4",
-        )
-        store.add(job)
         response = _response(job, request)
         runner.submit(job_id)
         return response
