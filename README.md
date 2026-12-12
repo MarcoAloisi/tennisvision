@@ -56,7 +56,7 @@ Luego el nombre de tu archivo json tiene que ponerlo en el docker-compose.yml en
 cambias el (rich-suprstate-442213-c5-77b993f9b67b) por el tuyo y tambien en el main.py en la linea de CREDENTIALS_PATH = os.path.join(os.path.dirname(__file__), "rich-suprstate-442213-c5-77b993f9b67b.json")
 
 
-Los notebooks estan dentro de la carpeta app/train.
+Los notebooks de entrenamiento están en `app/training/`.
 
 
 ### Instrucciones de instalación
@@ -97,5 +97,7 @@ Una vez que el contenedor esté en ejecución:
 
 ### NOTA
 
-EL MAIN.PY QUE ESTA A RAIZ DEL GITHUB (NO DENTRO DE LA CARPETA APP) ES DONDE REALIZE EL ENTRENAMIENTO Y POST PROCESAMIENTO ORIGINAL. YA QUE EL MAIN DENTRO DE LA CARPETA APP ES SOLO PARA LA APP DOCKER Y DONDE SE CARGA EL VIDEO. TUVE QUE HACERLO ASI YA QUE ME DABA MUCHOS PROBLEMAS DE MEMORIA
+El pipeline completo de visión (detección, seguimiento, mini-court y estadísticas) está en `app/pipeline.py` y se ejecuta desde la carpeta `app/`. El `app/main.py` solo sirve la app web de Docker, que sube el vídeo y pide el análisis a Gemini. Están separados porque el pipeline completo daba problemas de memoria dentro del contenedor.
+
+El estado original del proyecto (2024) está guardado en el tag [`v1.0-2024`](https://github.com/MarcoAloisi/tennisvision/releases/tag/v1.0-2024).
 
