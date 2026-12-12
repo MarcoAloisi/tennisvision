@@ -2,7 +2,7 @@
 # Build context is the repo root: docker build -t tennisvision .
 ARG PYTHON_VERSION=3.13
 
-# ---- builder: resolve and install the locked dependencies into /opt/venv ----
+# ---- builder: install the locked dependencies and the package into /opt/venv ----
 FROM python:${PYTHON_VERSION}-slim AS builder
 COPY --from=ghcr.io/astral-sh/uv:0.10.9 /uv /uvx /bin/
 
@@ -18,14 +18,21 @@ WORKDIR /build
 RUN --mount=type=cache,target=/root/.cache/uv \
     --mount=type=bind,source=uv.lock,target=uv.lock \
     --mount=type=bind,source=pyproject.toml,target=pyproject.toml \
-    uv sync --locked --no-dev
+    uv sync --locked --no-dev --no-install-project
 
-# ---- runtime: slim image with the venv and the code, no uv, no build tools ----
+# The package itself, installed non-editable so the runtime image needs no source tree.
+COPY pyproject.toml uv.lock ./
+COPY src/ src/
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --locked --no-dev --no-editable
+
+# ---- runtime: slim image with the venv only, no uv, no build tools ----
 FROM python:${PYTHON_VERSION}-slim AS runtime
 
 ENV PATH="/opt/venv/bin:$PATH" \
-    PYTHONPATH=/app \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    TENNISVISION_DATA_DIR=/app/data \
+    TENNISVISION_MODELS_DIR=/app/models
 
 RUN groupadd --system --gid 1000 app \
  && useradd --uid 1000 --gid app --create-home app
@@ -33,13 +40,10 @@ RUN groupadd --system --gid 1000 app \
 COPY --from=builder /opt/venv /opt/venv
 
 WORKDIR /app
-COPY app/ /app/
-
-# main.py mounts static/ and output_files/ at import time and crashes without them.
-# compose.yaml replaces these with bind mounts; the app user must be able to write to them.
-RUN install -d -o app -g app static output_files input_files models
+# compose.yaml mounts the weights read-only on models/ and job files on data/.
+RUN install -d -o app -g app data models
 
 USER app
 EXPOSE 8000
 
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "tennisvision.web:app", "--host", "0.0.0.0", "--port", "8000"]

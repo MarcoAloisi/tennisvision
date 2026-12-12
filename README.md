@@ -1,121 +1,81 @@
-# Análisis de Tenis mediante Computer Vision
+# tennisvision
 
-Este proyecto implementa un sistema de análisis de partidos de tenis utilizando técnicas de computer vision. El sistema detecta jugadores, la pelota, y genera estadísticas de juego en tiempo real. Posteriormente un modelo LLM analiza el punto.
+Análisis de puntos de tenis a partir de vídeo de retransmisión. Subes un vídeo y obtienes el vídeo anotado y las estadísticas del punto:
+- jugadores, pelota y líneas de la pista;
+- una mini-pista vista desde arriba;
+- golpes, velocidad de cada tiro y distancia y velocidad de cada jugador.
 
-## Características
+Empezó como mi proyecto final de Deep Learning (2024) y lo estoy modernizando por fases. El estado original está en el tag [`v1.0-2024`](https://github.com/MarcoAloisi/tennisvision/releases/tag/v1.0-2024).
 
-- Detección y seguimiento de jugadores
-- Detección y seguimiento de la pelota
-- Detección de líneas de la cancha
-- Visualización de mini-cancha con posiciones en tiempo real
-- Cálculo de estadísticas:
-  - Velocidad de los tiros
-  - Velocidad de movimiento de los jugadores
-  - Velocidades promedio
-  - Posiciones en la cancha
-- Analisis del punto usando LLM de Google Gemini
-  
-## Modelos Pre-entrenados
+## Cómo funciona
 
-El proyecto utiliza los siguientes modelos:
-
-- **YOLO para detección de jugadores**: Modelo entrenado para detectar y seguir a los jugadores en la cancha.
-- **YOLO para detección de pelota**: Modelo especializado en detectar la pelota de tenis, aunque presenta algunos desafíos:
- - El entrenamiento fue complejo debido al pequeño tamaño de la pelota
- - La alta velocidad de la pelota causó dificultades en la detección
- - Se requirió un extenso conjunto de datos de entrenamiento para mejorar la precisión
-- **Modelo personalizado para detección de líneas de la cancha**: Detector de puntos clave para identificar las líneas y dimensiones de la cancha.
-
-### Desafíos Técnicos
-
-#### Detección de la Pelota
-- La pelota de tenis es muy pequeña en el frame del video
-- El movimiento rápido causa motion blur
-- Las sombras y cambios de iluminación afectan la detección
-- Se necesitó entrenar durante dias el modelo y hacer mucho post processing.
-
-#### Visualización en Mini-Court
-- El seguimiento de la pelota en la vista miniatura presenta inconsistencias
-- La conversión de coordenadas entre la cancha real y la miniatura requirió ajustes de perspectiva
-- El movimiento de la pelota puede aparecer errático debido a:
- - Errores en la detección original
- - Imprecisiones en la transformación de coordenadas
- - Desafíos en el manejo de la perspectiva de la cancha
-
-## Descarga de Recursos Necesarios
-
-Antes de ejecutar el proyecto, es necesario descargar los recursos (video y modelos entrenados) desde el siguiente enlace:
-
-[Descargar Recursos](https://drive.google.com/drive/folders/1kXu_O8Yg2R90vxw_ddSkUSCTt5j_bmA6?usp=sharing)
-
-Tambien es necesario hacer credenciales de google cloud para usar vertexapi , bucket y gemini.
-
-Una vez te crees tu proyecto tienes que hacer credenciales de un Service Accounts. 
-Luego dentro de tu service account te vas al apartado de Keys y generas tu Json. Ese Json lo pones en la raiz del directorio /app
-Luego el nombre de tu archivo json tiene que ponerlo en el compose.yaml (en la raiz del repo) en la linea: - ./app/rich-suprstate-442213-c5-77b993f9b67b.json:/app/rich-suprstate-442213-c5-77b993f9b67b.json
-cambias el (rich-suprstate-442213-c5-77b993f9b67b) por el tuyo y tambien en `app/main.py`, en la linea `credentials_path = "rich-suprstate-442213-c5-7550f7495a7a.json"`.
-
-
-Los notebooks de entrenamiento están en `app/training/`.
-
-
-### Instrucciones de instalación
-
-1. Descarga todos los archivos del enlace proporcionado
-2. Coloca las carpetas descargadas dentro del directorio `app/` de tu proyecto:
-
-## Instalación y Ejecución
-
-### 1. Clonar el Repositorio
-```bash
-git clone https://github.com/MarcoAloisi/tennisvision.git
-cd tennisvision
+```
+vídeo ──► detección ──► calibración ──► analítica ──► render ──► vídeo anotado + estadísticas
+          (YOLO,        (homografía     (jugadores,   (overlays,
+           ResNet50)     píxeles→metros) golpes, tiros) mini-pista)
 ```
 
-Todos los comandos de abajo se ejecutan desde la raíz del repositorio (donde están `pyproject.toml` y `compose.yaml`), no desde `app/`.
+| Módulo (`src/tennisvision/`) | Qué hace |
+|---|---|
+| `domain.py` | Los tipos que comparten todas las etapas |
+| `court.py` | La geometría de la pista ITF en metros |
+| `detection.py` | Una pasada por el vídeo: personas (YOLO + BoT-SORT), pelota (YOLO) y keypoints de la pista (ResNet50) |
+| `calibration.py` | La homografía imagen → pista con RANSAC, a partir de los keypoints |
+| `analytics.py` | Elige a los dos jugadores entre todas las personas, limpia la trayectoria de la pelota, detecta golpes y calcula tiros y estadísticas |
+| `render.py`, `video.py` | Dibuja los overlays y escribe WebM (VP9), que se reproduce en el navegador |
+| `pipeline.py` | Une las etapas |
+| `web/` | App FastAPI: subida, análisis en segundo plano, resultados |
 
-### 2. Construir y Ejecutar con Docker Compose
+Dos decisiones de diseño:
+- **Las distancias se miden sobre el suelo.** La homografía solo es exacta para puntos del plano de la pista. Por eso la velocidad de un tiro se calcula entre los pies del jugador que golpea y los del que recibe, no con la pelota en el aire.
+- **El vídeo nunca se carga entero en memoria.** Se lee frame a frame, una vez para detectar y otra para dibujar.
+
+## Modelos
+
+Los pesos entrenados en 2024 no están en el repositorio. Descárgalos desde [este enlace](https://drive.google.com/drive/folders/1kXu_O8Yg2R90vxw_ddSkUSCTt5j_bmA6?usp=sharing) y colócalos en `models/`:
+
+```
+models/
+├── yolo11x.pt              # personas
+├── yolo11v2_best.pt        # pelota
+└── keypoints_model_v5.pth  # keypoints de la pista
+```
+
+Los notebooks de entrenamiento están en `training/`.
+
+## Ejecutar
+
+### Con Docker
+
 ```bash
 docker compose up --build
 ```
 
-Este comando:
-* Construirá la imagen Docker (`Dockerfile` de la raíz) con las dependencias exactas de `uv.lock`.
-* Iniciará los servicios definidos en el `compose.yaml`.
-* Montará solo los datos (`app/models`, `app/input_files`, `app/output_files`, `app/static`) y el JSON de credenciales. El código va dentro de la imagen, así que si lo cambias vuelve a ejecutar con `--build`.
+Abre http://localhost:8000. Compose monta `models/` en solo lectura y `data/` para los vídeos subidos y los resultados. En Linux crea antes `data/` con tu usuario (`mkdir data`): el contenedor no corre como root.
 
-En Linux, crea antes las carpetas de datos con tu usuario (`mkdir -p app/models app/input_files app/output_files app/static`). El contenedor no corre como root y si Docker las crea por ti no podrá escribir en `app/output_files`.
+### Sin Docker
 
-### 2b. Ejecutar sin Docker (uv)
-Necesitas [uv](https://docs.astral.sh/uv/). Instala las dependencias (Python 3.13, torch en versión CPU) con:
+Necesitas [uv](https://docs.astral.sh/uv/).
+
 ```bash
-uv sync
+uv sync                                          # Python 3.13, torch CPU
+uv run uvicorn tennisvision.web:app --port 8000  # app web
+uv run python -m tennisvision punto.mp4 -o anotado.webm  # un vídeo desde la terminal
 ```
 
-Luego, desde `app/`:
+## Desarrollo
+
 ```bash
-cd app
-uv run python pipeline.py           # pipeline completo de visión
-mkdir -p static output_files        # main.py los necesita al arrancar
-uv run uvicorn main:app --port 8000 # app web
+uv run pytest            # tests
+uv run ruff check        # lint
+uv run ruff format       # formato
 ```
 
-### 3. Acceder a la Aplicación
-Una vez que el contenedor esté en ejecución:
-1. Abre tu navegador web.
-2. Visita [http://localhost:8000](http://localhost:8000).
+Hay un test de extremo a extremo (`tests/test_pipeline.py`) con un punto sintético filmado por una cámara virtual cuyas respuestas se conocen. Los detectores devuelven la verdad, y el test comprueba todo lo que va después de las redes neuronales: calibración, elección de jugadores, golpes, velocidades, render y vídeo.
 
-### Uso de la Aplicación
-1. En tu navegador, accede a [http://localhost:8000](http://localhost:8000).
-2. La interfaz te permitirá:
-   * Seleccionar un video de tenis para analizar
-3. Sube el video de la carperta input y haz click en analizar.
-4. Esperar el resultado.
-```
+## Limitaciones conocidas
 
-### NOTA
-
-El pipeline completo de visión (detección, seguimiento, mini-court y estadísticas) está en `app/pipeline.py` y se ejecuta desde la carpeta `app/`. El `app/main.py` solo sirve la app web de Docker, que sube el vídeo y pide el análisis a Gemini. Están separados porque el pipeline completo daba problemas de memoria dentro del contenedor.
-
-El estado original del proyecto (2024) está guardado en el tag [`v1.0-2024`](https://github.com/MarcoAloisi/tennisvision/releases/tag/v1.0-2024).
-
+- Necesita un plano fijo de la pista durante el punto. Los cortes de cámara no están soportados.
+- La velocidad del tiro es la media del vuelo, bote incluido. Es menor que la del radar de la retransmisión, que mide la velocidad de salida.
+- El saque del jugador cercano no suele detectarse como golpe.
+- La precisión de los modelos de 2024 no está medida. Es el trabajo de la Fase 3.
