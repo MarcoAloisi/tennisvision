@@ -15,8 +15,7 @@ def analyze_tennis_video(video_path, credentials_path, bucket_name):
     """
     # Load credentials
     credentials = service_account.Credentials.from_service_account_file(
-        credentials_path,
-        scopes=['https://www.googleapis.com/auth/cloud-platform']
+        credentials_path, scopes=["https://www.googleapis.com/auth/cloud-platform"]
     )
 
     # Upload video to GCS
@@ -32,7 +31,7 @@ def analyze_tennis_video(video_path, credentials_path, bucket_name):
     vertexai.init(
         project="rich-suprstate-442213-c5",
         location="us-central1",
-        credentials=credentials
+        credentials=credentials,
     )
 
     model = GenerativeModel("gemini-1.5-pro")
@@ -76,6 +75,4 @@ Proporciona una respuesta clara y concisa siguiendo este formato:
 "Sinner ganó el punto debido a su excelente posicionamiento y consistencia en los golpes, lo que dificultó que Medvedev respondiera eficazmente. Medvedev pudo haber ganado el punto si hubiera mejorado su anticipación y variado más la colocación de sus devoluciones."
 """
 
-
     return model.generate_content([video_file, tennis_prompt]).text
-
