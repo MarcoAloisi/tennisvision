@@ -2,26 +2,44 @@ name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
 
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   lint:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-      # astral-sh/setup-uv publishes no floating major tag, so pin the release.
-      - uses: astral-sh/setup-uv@v10.4.2
+      # Actions are pinned to full commit SHAs (immutable); Dependabot keeps them current.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.10.9"
           enable-cache: true
-      - run: uv sync --locked
-      - run: uv run ruff check
-      - run: uv run ruff format --check
+      # --only-group dev installs ruff alone, not the ~2 GB of runtime dependencies.
+      - run: uv run --locked --only-group dev ruff check
+      - run: uv run --locked --only-group dev ruff format --check
 
   docker:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - run: docker build -t tennisvision .
+      # main.py does not import the CV stack, so check those imports explicitly.
+      - run: docker run --rm tennisvision python -c "import cv2, lap, torch, ultralytics, vertexai.generative_models"
+      - run: docker run -d --name web -p 8000:8000 tennisvision
+      - run: curl --retry 20 --retry-all-errors --retry-delay 2 -fsS -o /dev/null http://localhost:8000/
+      - if: always()
+        run: docker rm -f web
