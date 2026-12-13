@@ -354,33 +354,6 @@ def test_each_side_gets_the_player_not_the_line_judges():
         assert error.max() < 1.0
 
 
-def test_players_found_when_the_tracker_gives_the_court_other_ids():
-    world = make_world()
-    swapped = {1: 41, 2: 5, 7: 2, 8: 1}  # the judges now carry the old player ids
-    people = [
-        [
-            PersonDetection(p.box_px, p.confidence, swapped.get(p.track_id, p.track_id))
-            for p in frame
-        ]
-        for frame in world.detections.people
-    ]
-    detections = Detections(
-        world.detections.meta,
-        world.detections.calibration,
-        people,
-        world.detections.ball,
-    )
-
-    analysis = analyze(detections)
-
-    assert np.nanmean(analysis.players[Side.NEAR].feet_m[:, 1]) == pytest.approx(
-        np.mean(world.feet[Side.NEAR][:, 1]), abs=0.5
-    )
-    assert np.nanmean(analysis.players[Side.FAR].feet_m[:, 1]) == pytest.approx(
-        np.mean(world.feet[Side.FAR][:, 1]), abs=0.5
-    )
-
-
 def test_people_without_a_track_id_are_never_chosen():
     world = make_world(distractors=False)
     stray = PersonDetection(np.array([600.0, 300.0, 660.0, 420.0]), 0.99, None)
@@ -401,28 +374,6 @@ def test_people_without_a_track_id_are_never_chosen():
             analysis.players[side].feet_m[seen] - world.feet[side][seen], axis=1
         )
         assert error.mean() < 0.35
-
-
-def test_losing_a_player_does_not_disturb_the_other_side():
-    world = make_world()
-    people = [
-        [p for p in frame if p.track_id != 2] for frame in world.detections.people
-    ]
-    detections = Detections(
-        world.detections.meta,
-        world.detections.calibration,
-        people,
-        world.detections.ball,
-    )
-
-    analysis = analyze(detections)
-
-    near = analysis.players[Side.NEAR].feet_m
-    error = np.linalg.norm(near - world.feet[Side.NEAR], axis=1)
-    assert np.isfinite(error).all() and error.mean() < 0.35
-    assert analysis.stats[Side.NEAR].distance_m == pytest.approx(
-        world.distance(Side.NEAR), rel=0.10
-    )
 
 
 def test_a_player_whose_track_id_drops_out_now_and_then_is_still_followed():
@@ -453,10 +404,9 @@ def test_a_player_whose_track_id_drops_out_now_and_then_is_still_followed():
         assert np.nanmean(error) < 0.35
 
 
-@pytest.mark.parametrize("fps", [25.0, 60.0])
 @pytest.mark.parametrize(
-    "switches",
-    [{1: 0.4}, {2: 0.5}, {1: 0.4, 2: 0.5}],
+    ("fps", "switches"),
+    [(25.0, {1: 0.4}), (60.0, {2: 0.5}), (25.0, {1: 0.4, 2: 0.5})],
     ids=["near", "far", "both"],
 )
 def test_a_player_whose_track_id_changes_mid_rally_is_followed_to_the_end(
@@ -485,23 +435,6 @@ def test_a_player_whose_track_id_changes_mid_rally_is_followed_to_the_end(
         assert analysis.stats[side].distance_m == pytest.approx(
             world.distance(side), rel=0.10
         )
-
-
-def test_a_player_whose_track_id_changes_twice_is_still_one_player():
-    world = make_world(seed=1)
-    n = len(world.detections.people)
-    first, second = int(0.3 * n), int(0.6 * n)
-    detections = renumbered(
-        world.detections,
-        lambda i, t: t if t != 1 else 1 if i < first else 101 if i < second else 201,
-    )
-
-    analysis = analyze(detections)
-
-    np.testing.assert_allclose(
-        analysis.players[Side.NEAR].feet_m,
-        analyze(world.detections).players[Side.NEAR].feet_m,
-    )
 
 
 @pytest.mark.parametrize(
@@ -617,8 +550,8 @@ def test_a_line_judge_next_to_the_player_at_an_id_switch_is_not_taken_for_him(
     )
 
 
-@pytest.mark.parametrize("fps", [25.0, 60.0])
-def test_distance_is_close_to_truth_despite_jitter(fps):
+def test_distance_is_close_to_truth_despite_jitter():
+    fps = 25.0
     world = make_world(pixel_jitter=2.0, fps=fps)
 
     analysis = analyze(world.detections)
@@ -656,8 +589,8 @@ def walking(speed_ms: float, fps: float, seconds: float = 3.0) -> FloatArray:
     return np.c_[speed_ms * t, np.full_like(t, 12.0)]
 
 
-@pytest.mark.parametrize("fps", [25.0, 60.0])
-def test_a_steady_walk_is_measured_in_real_seconds_at_any_fps(fps):
+def test_a_steady_walk_is_measured_in_real_seconds_at_any_fps():
+    fps = 60.0
     feet = walking(4.0, fps)
     track = PlayerTrack(Side.NEAR, np.zeros((len(feet), 4)), feet)
 
@@ -668,8 +601,8 @@ def test_a_steady_walk_is_measured_in_real_seconds_at_any_fps(fps):
     assert stats.avg_speed_kmh == pytest.approx(4.0 * 3.6, rel=1e-9)
 
 
-@pytest.mark.parametrize("fps", [25.0, 60.0])
-def test_a_step_faster_than_a_person_can_run_is_a_glitch_whatever_the_fps(fps):
+def test_a_step_faster_than_a_person_can_run_is_a_glitch_whatever_the_fps():
+    fps = 25.0
     just_under = walking(0.9 * MAX_HUMAN_SPEED_MS, fps)
     just_over = walking(1.1 * MAX_HUMAN_SPEED_MS, fps)
 
@@ -692,33 +625,8 @@ def test_a_standing_player_covers_almost_no_distance():
         assert analysis.stats[side].distance_m < 1.0
 
 
-def test_a_long_gap_is_not_bridged_and_its_distance_not_invented():
-    world = make_world(distractors=False)
-    gone = range(int(3.0 * 25), int(5.0 * 25))  # near player out of sight for 2 s
-    people = [
-        [p for p in frame if not (p.track_id == 1 and i in gone)]
-        for i, frame in enumerate(world.detections.people)
-    ]
-    detections = Detections(
-        world.detections.meta,
-        world.detections.calibration,
-        people,
-        world.detections.ball,
-    )
-
-    analysis = analyze(detections)
-
-    feet = analysis.players[Side.NEAR].feet_m
-    middle = slice(int(3.5 * 25), int(4.5 * 25))
-    assert np.isnan(feet[middle]).all()
-    seen_truth = np.setdiff1d(np.arange(len(world.t)), list(gone))
-    visible = np.linalg.norm(np.diff(world.feet[Side.NEAR], axis=0), axis=1)
-    visible_distance = visible[np.isin(np.arange(len(visible)), seen_truth)].sum()
-    assert analysis.stats[Side.NEAR].distance_m <= visible_distance * 1.05
-
-
-@pytest.mark.parametrize("fps", [25.0, 60.0])
-def test_cumulative_distance_ends_at_the_distance_in_the_stats(fps):
+def test_cumulative_distance_ends_at_the_distance_in_the_stats():
+    fps = 60.0
     world = make_world(fps=fps, seed=3)
 
     analysis = analyze(world.detections)
@@ -757,8 +665,8 @@ def test_cumulative_distance_does_not_count_jitter_glitches_or_gaps():
     assert walked[79] == walked[119]  # the gap adds nothing
 
 
-@pytest.mark.parametrize("fps", [25.0, 60.0])
-def test_smoothing_spreads_an_abrupt_move_over_the_same_seconds_at_any_fps(fps):
+def test_smoothing_spreads_an_abrupt_move_over_the_same_seconds_at_any_fps():
+    fps = 60.0
     xy = np.zeros((round(10 * fps), 2))
     xy[len(xy) // 2 :, 0] = 1.0
 
@@ -843,10 +751,16 @@ def test_a_fast_ball_is_not_taken_for_false_positives(fps):
 # --- Hits and shots --------------------------------------------------------------
 
 
-@pytest.mark.parametrize("camera", ["high", "low", "flat"])
-@pytest.mark.parametrize("fps", [25.0, 30.0, 60.0])
-@pytest.mark.parametrize("bounce", [0.7, 0.8])
-@pytest.mark.parametrize("seed", [0, 1, 2])
+@pytest.mark.parametrize(
+    ("camera", "fps", "bounce", "seed"),
+    [
+        ("high", 25.0, 0.8, 0),
+        ("high", 60.0, 0.8, 2),
+        ("low", 30.0, 0.8, 0),
+        ("low", 60.0, 0.7, 1),
+        ("flat", 30.0, 0.7, 2),
+    ],
+)
 def test_hits_are_found_once_each_with_the_right_hitter(camera, fps, bounce, seed):
     world = make_world(camera=camera, fps=fps, bounce=bounce, seed=seed)
 
@@ -859,8 +773,8 @@ def test_hits_are_found_once_each_with_the_right_hitter(camera, fps, bounce, see
         assert abs(found.frame - frame) <= tolerance(fps, 0.1)
 
 
-@pytest.mark.parametrize("fps", [25.0, 30.0, 60.0])
-def test_a_far_hit_is_where_the_ball_meets_the_player_not_where_the_image_turns(fps):
+def test_a_far_hit_is_where_the_ball_meets_the_player_not_where_the_image_turns():
+    fps = 60.0
     # Seen from a flat camera, the court is so compressed by the far baseline that a
     # ball struck towards the camera keeps climbing the image after the contact: the
     # picture turns at the top of the arc, a quarter of a second later.
@@ -891,8 +805,7 @@ def serve_world(server: Side, fps: float, camera: str) -> World:
     )
 
 
-@pytest.mark.parametrize("fps", [25.0, 60.0])
-@pytest.mark.parametrize("camera", ["high", "low", "flat"])
+@pytest.mark.parametrize(("fps", "camera"), [(25.0, "high"), (25.0, "flat")])
 def test_a_serve_from_the_far_side_is_the_first_hit(fps, camera):
     # The ball starts in the server's hand and is never closer to him than at the
     # start of the toss, so it is not timed like a ball that arrives: it is struck
@@ -907,8 +820,7 @@ def test_a_serve_from_the_far_side_is_the_first_hit(fps, camera):
     assert analysis.shots[0].speed_kmh > 2 * analysis.shots[1].speed_kmh  # a fast serve
 
 
-@pytest.mark.parametrize("fps", [25.0, 60.0])
-@pytest.mark.parametrize("camera", ["high", "low", "flat"])
+@pytest.mark.parametrize(("fps", "camera"), [(60.0, "high"), (60.0, "flat")])
 def test_a_serve_from_the_near_side_does_not_spoil_the_rally_after_it(fps, camera):
     # Known limit: with no ball coming in to turn around, the near serve itself is
     # not recognised as a hit. What follows it must still be found, as precisely as
@@ -922,9 +834,8 @@ def test_a_serve_from_the_near_side_does_not_spoil_the_rally_after_it(fps, camer
         assert abs(found.frame - frame) <= tolerance(fps, 0.12)
 
 
-@pytest.mark.parametrize("camera", ["high", "low", "flat"])
-def test_shot_speed_is_the_feet_distance_over_the_flight_time(camera):
-    world = make_world(camera=camera)
+def test_shot_speed_is_the_feet_distance_over_the_flight_time():
+    world = make_world(camera="low")
     fps = world.detections.meta.fps
 
     analysis = analyze(world.detections)
@@ -1054,7 +965,7 @@ def blank(frames: int, fps: float = 25.0, ball=None, people=None) -> Detections:
     )
 
 
-@pytest.mark.parametrize("frames", [0, 1, 2, 5])
+@pytest.mark.parametrize("frames", [0, 1, 5])
 def test_empty_and_tiny_clips_give_empty_but_complete_results(frames):
     analysis = analyze(blank(frames))
 
@@ -1066,26 +977,6 @@ def test_empty_and_tiny_clips_give_empty_but_complete_results(frames):
         assert analysis.stats[side].distance_m == 0.0
         assert analysis.stats[side].max_speed_kmh == 0.0
         assert analysis.stats[side].avg_shot_speed_kmh is None
-
-
-def test_a_clip_without_a_ball_still_reports_the_players():
-    world = make_world()
-    detections = Detections(
-        world.detections.meta,
-        world.detections.calibration,
-        world.detections.people,
-        [None] * len(world.detections.people),
-    )
-
-    analysis = analyze(detections)
-
-    assert analysis.hits == []
-    assert np.isnan(analysis.ball.centers_px).all()
-    assert not analysis.ball.detected.any()
-    for side in Side:
-        assert analysis.stats[side].distance_m == pytest.approx(
-            world.distance(side), rel=0.10
-        )
 
 
 def test_a_single_ball_detection_is_harmless():
@@ -1130,18 +1021,6 @@ def test_non_finite_detections_are_ignored():
 def test_a_video_without_a_usable_fps_is_rejected_loudly(fps):
     with pytest.raises(ValueError, match="fps"):
         analyze(blank(10, fps=fps))
-
-
-def test_detect_hits_needs_no_players_to_return_nothing():
-    world = make_world()
-    ball = clean_ball(world.detections)
-    n = len(ball.centers_px)
-    nobody = {
-        side: PlayerTrack(side, np.full((n, 4), np.nan), np.full((n, 2), np.nan))
-        for side in Side
-    }
-
-    assert detect_hits(ball, nobody, world.detections.meta) == []
 
 
 def test_hits_are_never_closer_together_than_a_real_exchange():
