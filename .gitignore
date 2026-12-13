@@ -16,3 +16,6 @@ rich-suprstate-*.json
 models/
 data/
 runs/
+
+# Training datasets and benchmark runs (training/)
+datasets/
