@@ -1,20 +1,19 @@
-import numpy as np
 import cv2
+
 
 def draw_player_stats(output_video_frames, player_stats):
     for index, row in player_stats.iterrows():
-        player_1_shot_speed = row['player_1_last_shot_speed']
-        player_2_shot_speed = row['player_2_last_shot_speed']
-        player_1_speed = row['player_1_last_player_speed']
-        player_2_speed = row['player_2_last_player_speed']
+        player_1_shot_speed = row["player_1_last_shot_speed"]
+        player_2_shot_speed = row["player_2_last_shot_speed"]
+        player_1_speed = row["player_1_last_player_speed"]
+        player_2_speed = row["player_2_last_player_speed"]
 
-        avg_player_1_shot_speed = row['player_1_average_shot_speed']
-        avg_player_2_shot_speed = row['player_2_average_shot_speed']
-        avg_player_1_speed = row['player_1_average_player_speed']
-        avg_player_2_speed = row['player_2_average_player_speed']
+        avg_player_1_shot_speed = row["player_1_average_shot_speed"]
+        avg_player_2_shot_speed = row["player_2_average_shot_speed"]
+        avg_player_1_speed = row["player_1_average_player_speed"]
+        avg_player_2_speed = row["player_2_average_player_speed"]
 
         frame = output_video_frames[index]
-        shapes = np.zeros_like(frame, np.uint8)
 
         width = 350
         height = 200
@@ -32,52 +31,99 @@ def draw_player_stats(output_video_frames, player_stats):
 
         text = "     Sinner     Medvedev"
         output_video_frames[index] = cv2.putText(
-            output_video_frames[index], text, (start_x + 80, start_y + 30),
-            cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2
+            output_video_frames[index],
+            text,
+            (start_x + 80, start_y + 30),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.6,
+            (255, 255, 255),
+            2,
         )
 
         text = "Shot Speed"
         output_video_frames[index] = cv2.putText(
-            output_video_frames[index], text, (start_x + 10, start_y + 90),
-            cv2.FONT_HERSHEY_SIMPLEX, 0.45, (255, 255, 255), 1
+            output_video_frames[index],
+            text,
+            (start_x + 10, start_y + 90),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.45,
+            (255, 255, 255),
+            1,
         )
         text = f"{player_1_shot_speed:.1f} km/h    {player_2_shot_speed:.1f} km/h"
         output_video_frames[index] = cv2.putText(
-            output_video_frames[index], text, (start_x + 130, start_y + 90),
-            cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 2
+            output_video_frames[index],
+            text,
+            (start_x + 130, start_y + 90),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.5,
+            (255, 255, 255),
+            2,
         )
 
         text = "Player Speed"
         output_video_frames[index] = cv2.putText(
-            output_video_frames[index], text, (start_x + 10, start_y + 120),
-            cv2.FONT_HERSHEY_SIMPLEX, 0.45, (255, 255, 255), 1
+            output_video_frames[index],
+            text,
+            (start_x + 10, start_y + 120),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.45,
+            (255, 255, 255),
+            1,
         )
         text = f"{player_1_speed:.1f} km/h    {player_2_speed:.1f} km/h"
         output_video_frames[index] = cv2.putText(
-            output_video_frames[index], text, (start_x + 130, start_y + 120),
-            cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 2
+            output_video_frames[index],
+            text,
+            (start_x + 130, start_y + 120),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.5,
+            (255, 255, 255),
+            2,
         )
 
         text = "Avg. Shot Speed"
         output_video_frames[index] = cv2.putText(
-            output_video_frames[index], text, (start_x + 10, start_y + 150),
-            cv2.FONT_HERSHEY_SIMPLEX, 0.45, (255, 255, 255), 1
+            output_video_frames[index],
+            text,
+            (start_x + 10, start_y + 150),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.45,
+            (255, 255, 255),
+            1,
         )
-        text = f"{avg_player_1_shot_speed:.1f} km/h    {avg_player_2_shot_speed:.1f} km/h"
+        text = (
+            f"{avg_player_1_shot_speed:.1f} km/h    {avg_player_2_shot_speed:.1f} km/h"
+        )
         output_video_frames[index] = cv2.putText(
-            output_video_frames[index], text, (start_x + 130, start_y + 150),
-            cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 2
+            output_video_frames[index],
+            text,
+            (start_x + 130, start_y + 150),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.5,
+            (255, 255, 255),
+            2,
         )
 
         text = "Avg. Player Speed"
         output_video_frames[index] = cv2.putText(
-            output_video_frames[index], text, (start_x + 10, start_y + 180),
-            cv2.FONT_HERSHEY_SIMPLEX, 0.45, (255, 255, 255), 1
+            output_video_frames[index],
+            text,
+            (start_x + 10, start_y + 180),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.45,
+            (255, 255, 255),
+            1,
         )
         text = f"{avg_player_1_speed:.1f} km/h    {avg_player_2_speed:.1f} km/h"
         output_video_frames[index] = cv2.putText(
-            output_video_frames[index], text, (start_x + 130, start_y + 180),
-            cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 2
+            output_video_frames[index],
+            text,
+            (start_x + 130, start_y + 180),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.5,
+            (255, 255, 255),
+            2,
         )
 
     return output_video_frames

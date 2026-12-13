@@ -52,8 +52,8 @@ Tambien es necesario hacer credenciales de google cloud para usar vertexapi , bu
 
 Una vez te crees tu proyecto tienes que hacer credenciales de un Service Accounts. 
 Luego dentro de tu service account te vas al apartado de Keys y generas tu Json. Ese Json lo pones en la raiz del directorio /app
-Luego el nombre de tu archivo json tiene que ponerlo en el docker-compose.yml en la linea: - ./rich-suprstate-442213-c5-77b993f9b67b.json:/app/rich-suprstate-442213-c5-77b993f9b67b.json
-cambias el (rich-suprstate-442213-c5-77b993f9b67b) por el tuyo y tambien en el main.py en la linea de CREDENTIALS_PATH = os.path.join(os.path.dirname(__file__), "rich-suprstate-442213-c5-77b993f9b67b.json")
+Luego el nombre de tu archivo json tiene que ponerlo en el compose.yaml (en la raiz del repo) en la linea: - ./app/rich-suprstate-442213-c5-77b993f9b67b.json:/app/rich-suprstate-442213-c5-77b993f9b67b.json
+cambias el (rich-suprstate-442213-c5-77b993f9b67b) por el tuyo y tambien en `app/main.py`, en la linea `credentials_path = "rich-suprstate-442213-c5-7550f7495a7a.json"`.
 
 
 Los notebooks de entrenamiento están en `app/training/`.
@@ -69,8 +69,10 @@ Los notebooks de entrenamiento están en `app/training/`.
 ### 1. Clonar el Repositorio
 ```bash
 git clone https://github.com/MarcoAloisi/tennisvision.git
-cd app
+cd tennisvision
 ```
+
+Todos los comandos de abajo se ejecutan desde la raíz del repositorio (donde están `pyproject.toml` y `compose.yaml`), no desde `app/`.
 
 ### 2. Construir y Ejecutar con Docker Compose
 ```bash
@@ -78,9 +80,25 @@ docker compose up --build
 ```
 
 Este comando:
-* Construirá la imagen Docker con todas las dependencias necesarias.
-* Iniciará los servicios definidos en el `docker-compose.yml`.
-* Configurará el entorno necesario para la ejecución.
+* Construirá la imagen Docker (`Dockerfile` de la raíz) con las dependencias exactas de `uv.lock`.
+* Iniciará los servicios definidos en el `compose.yaml`.
+* Montará solo los datos (`app/models`, `app/input_files`, `app/output_files`, `app/static`) y el JSON de credenciales. El código va dentro de la imagen, así que si lo cambias vuelve a ejecutar con `--build`.
+
+En Linux, crea antes las carpetas de datos con tu usuario (`mkdir -p app/models app/input_files app/output_files app/static`). El contenedor no corre como root y si Docker las crea por ti no podrá escribir en `app/output_files`.
+
+### 2b. Ejecutar sin Docker (uv)
+Necesitas [uv](https://docs.astral.sh/uv/). Instala las dependencias (Python 3.13, torch en versión CPU) con:
+```bash
+uv sync
+```
+
+Luego, desde `app/`:
+```bash
+cd app
+uv run python pipeline.py           # pipeline completo de visión
+mkdir -p static output_files        # main.py los necesita al arrancar
+uv run uvicorn main:app --port 8000 # app web
+```
 
 ### 3. Acceder a la Aplicación
 Una vez que el contenedor esté en ejecución:

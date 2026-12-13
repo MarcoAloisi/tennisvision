@@ -1,22 +1,31 @@
-import cv2
-from utils import read_video, save_video, measure_distance, convert_pixel_distance_to_meters, draw_player_stats
-from trackers import PlayerTracker, BallTracker
-from court_line_detector import CourtLineDetector
-from mini_court import MiniCourt
-import constants
-import pandas as pd
 from copy import deepcopy
+
+import cv2
+import pandas as pd
+
+import constants
+from court_line_detector import CourtLineDetector
 from genai import analyze_tennis_video
+from mini_court import MiniCourt
+from trackers import BallTracker, PlayerTracker
+from utils import (
+    convert_pixel_distance_to_meters,
+    draw_player_stats,
+    measure_distance,
+    read_video,
+    save_video,
+)
+
 
 def main():
     # Load video
-    input_vid_path = 'input_files/sinner2.mp4'
+    input_vid_path = "input_files/sinner2.mp4"
     frames = read_video(input_vid_path)
 
     # Initialize trackers and detectors
-    player_tracker = PlayerTracker(model_path='models/yolo11x.pt')
-    ball_tracker = BallTracker(model_path='models/yolo11v2_best.pt')
-    court_model_path = 'models/keypoints_model_v5.pth'
+    player_tracker = PlayerTracker(model_path="models/yolo11x.pt")
+    ball_tracker = BallTracker(model_path="models/yolo11v2_best.pt")
+    court_model_path = "models/keypoints_model_v5.pth"
     court_line_detector = CourtLineDetector(court_model_path)
 
     # Get initial court keypoints for player filtering
@@ -24,22 +33,17 @@ def main():
 
     # Detect players
     player_detections = player_tracker.detect_frames(
-        frames,
-        read_from_stub=True,
-        stub_path='tracker_stubs/player_detections.pkl'
+        frames, read_from_stub=True, stub_path="tracker_stubs/player_detections.pkl"
     )
-    
+
     # Filter players
     player_detections = player_tracker.choose_and_filter_players(
-        initial_keypoints, 
-        player_detections
+        initial_keypoints, player_detections
     )
 
     # Detect ball frames
     ball_detections = ball_tracker.detect_frames(
-        frames,
-        read_from_stub=True,
-        stub_path='tracker_stubs/ball_detections.pkl'
+        frames, read_from_stub=True, stub_path="tracker_stubs/ball_detections.pkl"
     )
 
     # Interpolate ball positions
@@ -48,7 +52,7 @@ def main():
     # Detect ball hits and get frame numbers with ball hits
     frame_nums_with_ball_hits, known_ball_positions = ball_tracker.detect_ball_hits(
         ball_detections,
-        recompute=False  # Set to True if you want to recompute
+        recompute=False,  # Set to True if you want to recompute
     )
     ball_shot_frames = frame_nums_with_ball_hits
 
@@ -62,28 +66,30 @@ def main():
 
     for i, frame in enumerate(frames):
         # Write frame number
-        cv2.putText(frame, f"Frame: {i}", (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 255, 0), 2)
+        cv2.putText(
+            frame, f"Frame: {i}", (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 255, 0), 2
+        )
 
         # Get court keypoints
         court_keypoints = court_line_detector.predict(frame, debug=(i == 0))
-        
+
         # Draw court keypoints
-        frame_with_keypoints = court_line_detector.draw_keypoints(frame.copy(), court_keypoints)
+        frame_with_keypoints = court_line_detector.draw_keypoints(
+            frame.copy(), court_keypoints
+        )
 
         # Draw players
         if i < len(player_detections):
             current_player_detections = [player_detections[i]]
             frame_with_keypoints = player_tracker.draw_bounding_boxes(
-                [frame_with_keypoints],
-                current_player_detections
+                [frame_with_keypoints], current_player_detections
             )[0]
 
         # Draw ball
         if i < len(ball_detections):
             current_ball_detections = [ball_detections[i]]
             frame_with_keypoints = ball_tracker.draw_bounding_boxes(
-                [frame_with_keypoints],
-                current_ball_detections
+                [frame_with_keypoints], current_ball_detections
             )[0]
 
         # Draw mini court
@@ -93,22 +99,28 @@ def main():
         # Convert current frame positions to mini court coordinates
         if i < len(player_detections) and i < len(ball_detections):
             try:
-                mini_positions, mini_ball = mini_court.convert_bounding_boxes_to_mini_court_coordinates(
-                    [player_detections[i]],  # Single frame
-                    [ball_detections[i]],    # Single frame
-                    court_keypoints
+                mini_positions, mini_ball = (
+                    mini_court.convert_bounding_boxes_to_mini_court_coordinates(
+                        [player_detections[i]],  # Single frame
+                        [ball_detections[i]],  # Single frame
+                        court_keypoints,
+                    )
                 )
 
                 # Draw positions on mini court
-                if mini_positions and mini_positions[0]:  # Check if we have valid positions
+                if (
+                    mini_positions and mini_positions[0]
+                ):  # Check if we have valid positions
                     frame_with_mini = mini_court.draw_points_on_mini_court(
                         [frame_with_mini],
                         mini_positions,
-                        color=(0, 255, 0)  # Green for players
+                        color=(0, 255, 0),  # Green for players
                     )[0]
                     # Store player positions
                     player_positions_dict = {}
-                    for player_id, position in mini_positions[0].items():  # Corrected iteration
+                    for player_id, position in mini_positions[
+                        0
+                    ].items():  # Corrected iteration
                         player_positions_dict[player_id] = position
                     player_mini_court_detections.append(player_positions_dict)
                 else:
@@ -116,11 +128,13 @@ def main():
 
                 if mini_ball and mini_ball[0]:  # Check if we have valid ball position
                     ball_dict = mini_ball[0]  # This is {1: (x, y)}
-                    positions_for_drawing = [ball_dict]  # Positions should be a list of dicts
+                    positions_for_drawing = [
+                        ball_dict
+                    ]  # Positions should be a list of dicts
                     frame_with_mini = mini_court.draw_points_on_mini_court(
                         [frame_with_mini],
                         positions_for_drawing,
-                        color=(0, 0, 255)  # Red for ball
+                        color=(0, 0, 255),  # Red for ball
                     )[0]
                     # Store ball position
                     ball_position = list(ball_dict.values())[0]
@@ -141,25 +155,25 @@ def main():
         if i % 100 == 0:
             print(f"Processed frame {i + 1}/{len(frames)}")
 
-
     # Now that we have all detections, compute player statistics
     # Initialize player statistics data
-    player_stats_data = [{
-        'frame_num': 0,
-        'player_1_number_of_shots': 0,
-        'player_1_total_shot_speed': 0,
-        'player_1_last_shot_speed': 0,
-        'player_1_total_player_speed': 0,
-        'player_1_last_player_speed': 0,
-        'player_1_speed_measurements': 0,  # New counter
-
-        'player_2_number_of_shots': 0,
-        'player_2_total_shot_speed': 0,
-        'player_2_last_shot_speed': 0,
-        'player_2_total_player_speed': 0,
-        'player_2_last_player_speed': 0,
-        'player_2_speed_measurements': 0,  # New counter
-    }]
+    player_stats_data = [
+        {
+            "frame_num": 0,
+            "player_1_number_of_shots": 0,
+            "player_1_total_shot_speed": 0,
+            "player_1_last_shot_speed": 0,
+            "player_1_total_player_speed": 0,
+            "player_1_last_player_speed": 0,
+            "player_1_speed_measurements": 0,  # New counter
+            "player_2_number_of_shots": 0,
+            "player_2_total_shot_speed": 0,
+            "player_2_last_shot_speed": 0,
+            "player_2_total_player_speed": 0,
+            "player_2_last_player_speed": 0,
+            "player_2_speed_measurements": 0,  # New counter
+        }
+    ]
 
     for ball_shot_ind in range(len(ball_shot_frames) - 1):
         start_frame = ball_shot_frames[ball_shot_ind]
@@ -177,7 +191,9 @@ def main():
 
             distance_covered_by_ball_pixels = measure_distance(ball_start, ball_end)
         except (KeyError, IndexError, ValueError) as e:
-            print(f"Could not get or process ball positions at frames {start_frame} or {end_frame}: {e}")
+            print(
+                f"Could not get or process ball positions at frames {start_frame} or {end_frame}: {e}"
+            )
             # Skip if ball position is missing or invalid
             continue
 
@@ -186,7 +202,7 @@ def main():
             distance_covered_by_ball_meters = convert_pixel_distance_to_meters(
                 distance_covered_by_ball_pixels,
                 constants.DOUBLE_LINE_WIDTH,
-                mini_court.get_width_of_mini_court()
+                mini_court.get_width_of_mini_court(),
             )
         except Exception as e:
             print(f"Error converting ball distance from pixels to meters: {e}")
@@ -194,7 +210,9 @@ def main():
 
         # Calculate speed of the ball shot in km/h
         try:
-            speed_of_ball_shot = (distance_covered_by_ball_meters / ball_shot_time_in_seconds) * 3.6
+            speed_of_ball_shot = (
+                distance_covered_by_ball_meters / ball_shot_time_in_seconds
+            ) * 3.6
         except ZeroDivisionError:
             print("Time between shots is zero, cannot calculate speed.")
             continue  # Skip if time is zero to avoid division by zero
@@ -224,13 +242,14 @@ def main():
             player_shot_ball = min(
                 player_positions.keys(),
                 key=lambda player_id: measure_distance(
-                    player_positions[player_id],
-                    ball_position
-                )
+                    player_positions[player_id], ball_position
+                ),
             )
             print(f"Player {player_shot_ball} shot the ball")
         except ValueError as e:
-            print(f"Error identifying player who shot the ball at frame {start_frame}: {e}")
+            print(
+                f"Error identifying player who shot the ball at frame {start_frame}: {e}"
+            )
             continue  # Skip if distance measurement fails
         except Exception as e:
             print(f"Unexpected error identifying player who shot the ball: {e}")
@@ -243,102 +262,156 @@ def main():
         try:
             opponent_start_pos = player_positions.get(opponent_player_id)
             if end_frame < len(player_mini_court_detections):
-                opponent_end_pos = player_mini_court_detections[end_frame].get(opponent_player_id)
+                opponent_end_pos = player_mini_court_detections[end_frame].get(
+                    opponent_player_id
+                )
             else:
                 opponent_end_pos = None
 
             if opponent_start_pos is None or opponent_end_pos is None:
-                print(f"Missing opponent (Player {opponent_player_id}) positions at frames {start_frame} or {end_frame}")
+                print(
+                    f"Missing opponent (Player {opponent_player_id}) positions at frames {start_frame} or {end_frame}"
+                )
                 continue  # Skip if opponent positions are missing
 
-            distance_covered_by_opponent_pixels = measure_distance(opponent_start_pos, opponent_end_pos)
+            distance_covered_by_opponent_pixels = measure_distance(
+                opponent_start_pos, opponent_end_pos
+            )
 
             # Convert opponent distance from pixels to meters
             distance_covered_by_opponent_meters = convert_pixel_distance_to_meters(
                 distance_covered_by_opponent_pixels,
                 constants.DOUBLE_LINE_WIDTH,
-                mini_court.get_width_of_mini_court()
+                mini_court.get_width_of_mini_court(),
             )
 
             # Calculate opponent's speed in km/h
-            speed_of_opponent = (distance_covered_by_opponent_meters / ball_shot_time_in_seconds) * 3.6
-        except (KeyError, IndexError, ValueError) as e:
+            speed_of_opponent = (
+                distance_covered_by_opponent_meters / ball_shot_time_in_seconds
+            ) * 3.6
+        except (KeyError, IndexError, ValueError):
             continue  # Skip if opponent data is missing or invalid
-        except Exception as e:
+        except Exception:
             continue  # Skip on any other unexpected errors
 
         # Measure speed of player who hit the ball
         try:
             player_shot_start_pos = player_positions.get(player_shot_ball)
             if end_frame < len(player_mini_court_detections):
-                player_shot_end_pos = player_mini_court_detections[end_frame].get(player_shot_ball)
+                player_shot_end_pos = player_mini_court_detections[end_frame].get(
+                    player_shot_ball
+                )
             else:
                 player_shot_end_pos = None
 
             if player_shot_start_pos is None or player_shot_end_pos is None:
                 speed_of_player_shot_ball = 0  # Set speed to zero if data is missing
             else:
-                distance_covered_by_player_shot_pixels = measure_distance(player_shot_start_pos, player_shot_end_pos)
+                distance_covered_by_player_shot_pixels = measure_distance(
+                    player_shot_start_pos, player_shot_end_pos
+                )
 
                 # Convert player distance from pixels to meters
-                distance_covered_by_player_shot_meters = convert_pixel_distance_to_meters(
-                    distance_covered_by_player_shot_pixels,
-                    constants.DOUBLE_LINE_WIDTH,
-                    mini_court.get_width_of_mini_court()
+                distance_covered_by_player_shot_meters = (
+                    convert_pixel_distance_to_meters(
+                        distance_covered_by_player_shot_pixels,
+                        constants.DOUBLE_LINE_WIDTH,
+                        mini_court.get_width_of_mini_court(),
+                    )
                 )
 
                 # Calculate player's speed in km/h
-                speed_of_player_shot_ball = (distance_covered_by_player_shot_meters / ball_shot_time_in_seconds) * 3.6
-        except (KeyError, IndexError, ValueError) as e:
-            speed_of_player_shot_ball = 0  # Set speed to zero if data is missing or invalid
-        except Exception as e:
-            speed_of_player_shot_ball = 0  # Set speed to zero on any other unexpected errors
+                speed_of_player_shot_ball = (
+                    distance_covered_by_player_shot_meters / ball_shot_time_in_seconds
+                ) * 3.6
+        except (KeyError, IndexError, ValueError):
+            speed_of_player_shot_ball = (
+                0  # Set speed to zero if data is missing or invalid
+            )
+        except Exception:
+            speed_of_player_shot_ball = (
+                0  # Set speed to zero on any other unexpected errors
+            )
 
         # Update player statistics
         current_player_stats = deepcopy(player_stats_data[-1])
-        current_player_stats['frame_num'] = start_frame
+        current_player_stats["frame_num"] = start_frame
 
         # Update stats for player who hit the ball
-        current_player_stats[f'player_{player_shot_ball}_number_of_shots'] += 1
-        current_player_stats[f'player_{player_shot_ball}_total_shot_speed'] += speed_of_ball_shot
-        current_player_stats[f'player_{player_shot_ball}_last_shot_speed'] = speed_of_ball_shot
+        current_player_stats[f"player_{player_shot_ball}_number_of_shots"] += 1
+        current_player_stats[f"player_{player_shot_ball}_total_shot_speed"] += (
+            speed_of_ball_shot
+        )
+        current_player_stats[f"player_{player_shot_ball}_last_shot_speed"] = (
+            speed_of_ball_shot
+        )
 
-        current_player_stats[f'player_{player_shot_ball}_total_player_speed'] += speed_of_player_shot_ball
-        current_player_stats[f'player_{player_shot_ball}_last_player_speed'] = speed_of_player_shot_ball
-        current_player_stats[f'player_{player_shot_ball}_speed_measurements'] += 1
+        current_player_stats[f"player_{player_shot_ball}_total_player_speed"] += (
+            speed_of_player_shot_ball
+        )
+        current_player_stats[f"player_{player_shot_ball}_last_player_speed"] = (
+            speed_of_player_shot_ball
+        )
+        current_player_stats[f"player_{player_shot_ball}_speed_measurements"] += 1
 
         # Update stats for opponent player
-        current_player_stats[f'player_{opponent_player_id}_total_player_speed'] += speed_of_opponent
-        current_player_stats[f'player_{opponent_player_id}_last_player_speed'] = speed_of_opponent
-        current_player_stats[f'player_{opponent_player_id}_speed_measurements'] += 1
+        current_player_stats[f"player_{opponent_player_id}_total_player_speed"] += (
+            speed_of_opponent
+        )
+        current_player_stats[f"player_{opponent_player_id}_last_player_speed"] = (
+            speed_of_opponent
+        )
+        current_player_stats[f"player_{opponent_player_id}_speed_measurements"] += 1
 
         player_stats_data.append(current_player_stats)
 
     # Create player statistics DataFrame
     player_stats_data_df = pd.DataFrame(player_stats_data)
-    frames_df = pd.DataFrame({'frame_num': list(range(len(output_video_frames)))})
-    player_stats_data_df = pd.merge(frames_df, player_stats_data_df, on='frame_num', how='left')
+    frames_df = pd.DataFrame({"frame_num": list(range(len(output_video_frames)))})
+    player_stats_data_df = pd.merge(
+        frames_df, player_stats_data_df, on="frame_num", how="left"
+    )
     player_stats_data_df = player_stats_data_df.ffill()
 
     # Compute average speeds, handling division by zero
-    player_stats_data_df['player_1_average_shot_speed'] = player_stats_data_df.apply(
-        lambda row: row['player_1_total_shot_speed'] / row['player_1_number_of_shots']
-        if row['player_1_number_of_shots'] > 0 else 0, axis=1)
-    player_stats_data_df['player_2_average_shot_speed'] = player_stats_data_df.apply(
-        lambda row: row['player_2_total_shot_speed'] / row['player_2_number_of_shots']
-        if row['player_2_number_of_shots'] > 0 else 0, axis=1)
-    player_stats_data_df['player_1_average_player_speed'] = player_stats_data_df.apply(
-        lambda row: row['player_1_total_player_speed'] / row['player_1_speed_measurements']
-        if row['player_1_speed_measurements'] > 0 else 0, axis=1)
-    player_stats_data_df['player_2_average_player_speed'] = player_stats_data_df.apply(
-        lambda row: row['player_2_total_player_speed'] / row['player_2_speed_measurements']
-        if row['player_2_speed_measurements'] > 0 else 0, axis=1)
+    player_stats_data_df["player_1_average_shot_speed"] = player_stats_data_df.apply(
+        lambda row: (
+            row["player_1_total_shot_speed"] / row["player_1_number_of_shots"]
+            if row["player_1_number_of_shots"] > 0
+            else 0
+        ),
+        axis=1,
+    )
+    player_stats_data_df["player_2_average_shot_speed"] = player_stats_data_df.apply(
+        lambda row: (
+            row["player_2_total_shot_speed"] / row["player_2_number_of_shots"]
+            if row["player_2_number_of_shots"] > 0
+            else 0
+        ),
+        axis=1,
+    )
+    player_stats_data_df["player_1_average_player_speed"] = player_stats_data_df.apply(
+        lambda row: (
+            row["player_1_total_player_speed"] / row["player_1_speed_measurements"]
+            if row["player_1_speed_measurements"] > 0
+            else 0
+        ),
+        axis=1,
+    )
+    player_stats_data_df["player_2_average_player_speed"] = player_stats_data_df.apply(
+        lambda row: (
+            row["player_2_total_player_speed"] / row["player_2_speed_measurements"]
+            if row["player_2_speed_measurements"] > 0
+            else 0
+        ),
+        axis=1,
+    )
 
     # Draw player statistics on frames
     output_video_frames = draw_player_stats(output_video_frames, player_stats_data_df)
 
     # Save video
-    save_video(output_video_frames, 'output_files/sinner.avi')
+    save_video(output_video_frames, "output_files/sinner.avi")
     print("Video processing complete.")
 
     # Usage
