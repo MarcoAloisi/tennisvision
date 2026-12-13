@@ -6,9 +6,9 @@ description = "Analisis de partidos de tenis con computer vision"
 requires-python = ">=3.13,<3.14"
 dependencies = [
     # Web app
-    "fastapi>=0.115",
+    "fastapi>=0.164",  # max_body_size on routes (upload limit)
     "uvicorn>=0.32",
-    "python-multipart>=0.0.12",  # required by FastAPI for File/UploadFile
+    "python-multipart>=0.0.18",  # required by FastAPI for File/UploadFile; 0.0.18 fixes CVE-2024-53981
     "jinja2>=3.1",  # required by Jinja2Templates
     # Computer vision
     "ultralytics>=8.3",
@@ -16,24 +16,22 @@ dependencies = [
     "torchvision>=0.20",
     "opencv-python-headless>=4.10",
     "numpy>=2.1",
-    "pandas>=2.2,<4",  # pandas 4 turns the ragged-row DataFrame in ball_tracker.py into an error
     "scipy>=1.13",
-    "matplotlib>=3.9",
     "lap>=0.5.12",  # ultralytics .track() imports it and pip-installs it at runtime if missing
-    # Google Cloud (genai/genai.py uses vertexai.generative_models)
-    "google-auth>=2.35",
-    "google-cloud-storage>=2.18",
-    "google-cloud-aiplatform>=1.71,<3",
 ]
 
 [dependency-groups]
 dev = [
+    "httpx2>=2.0",  # required by the Starlette 1.x TestClient
+    "pytest>=8.3",
     "ruff>=0.8",
 ]
 
+[build-system]
+requires = ["uv_build>=0.10.9,<0.11"]
+build-backend = "uv_build"
+
 [tool.uv]
-# Application, not a library: the project itself is not built or installed, only its dependencies.
-package = false
 # ultralytics depends on opencv-python; exclude it so cv2 comes only from the
 # headless build (no GUI, no libGL), and the Docker image needs no apt packages.
 exclude-dependencies = ["opencv-python"]
@@ -49,8 +47,7 @@ explicit = true
 
 [tool.ruff]
 target-version = "py313"
-# The code lives in app/ as top-level packages.
-src = ["app"]
+src = ["src"]
 
 [tool.ruff.lint]
 # Explicit so the rule set does not change when ruff changes its defaults:
@@ -60,8 +57,10 @@ select = ["E4", "E7", "E9", "F", "I", "UP"]
 [tool.ruff.lint.per-file-ignores]
 # Package __init__ files re-export their public names.
 "__init__.py" = ["F401"]
-# Pre-existing: get_center_of_bbox is defined twice and the second wins.
-# Removing either one is a logic change, so it is left for the Phase 2 rewrite.
-"app/utils/bbox_utils.py" = ["F811"]
-# Pre-existing bug: KeypointDataset.__getitem__ reads `items["kps"]` but the variable is `item`.
-"app/training/tcourt_training.ipynb" = ["F821"]
+# Pre-existing bug in the 2024 notebook: KeypointDataset.__getitem__ reads `items["kps"]`
+# but the variable is `item`. Phase 3 replaces the court model and this notebook.
+"training/tcourt_training.ipynb" = ["F821"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--strict-markers"]

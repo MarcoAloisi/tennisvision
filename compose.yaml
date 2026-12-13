@@ -2,24 +2,12 @@ services:
   web:
     build: .
     ports:
-      - "8000:8000"
+      # Localhost only: the app has no authentication.
+      - "127.0.0.1:8000:8000"
     volumes:
-      # Data only. The code lives in the image: rebuild with `docker compose up --build`.
-      - ./app/models:/app/models
-      - ./app/input_files:/app/input_files
-      - ./app/output_files:/app/output_files
-      - ./app/static:/app/static
-      # GCP service-account key (Phase 4 removes this). The container path must match
-      # the filename hardcoded in app/main.py. The key is never part of the image.
-      # Long syntax with create_host_path: false: per the Compose docs a missing key then
-      # fails instead of Docker creating a directory with the key's name. Docker Desktop
-      # on Windows still creates the directory (measured); delete it if that happens.
-      - type: bind
-        source: ./app/rich-suprstate-442213-c5-7550f7495a7a.json
-        target: /app/rich-suprstate-442213-c5-7550f7495a7a.json
-        read_only: true
-        bind:
-          create_host_path: false
+      # The code lives in the image: rebuild with `docker compose up --build`.
+      - ./models:/app/models:ro
+      - ./data:/app/data
     deploy:
       resources:
         limits:

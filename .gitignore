@@ -13,8 +13,6 @@ rich-suprstate-*.json
 # Model weights, media and run outputs (download from the README link)
 *.pt
 *.pth
-app/models/
-app/input_files/
-app/output_files/
-app/runs/
-app/tracker_stubs/
+models/
+data/
+runs/

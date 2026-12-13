@@ -1,39 +1,8 @@
-# VCS and CI
-.git
-.github
-.gitignore
-
-# Local-only files
-notas
-SEGURIDAD-TODO.md
-
-# Python and tooling caches
-.venv
+# Allowlist: the build context holds only what the Dockerfile copies.
+# Anything else (keys, weights, videos, notes) can never reach the image by accident.
+*
+!pyproject.toml
+!uv.lock
+!src/
 **/__pycache__
 **/*.py[cod]
-.ruff_cache
-**/.ipynb_checkpoints
-
-# Secrets
-.env
-*.env
-**/*service-account*.json
-**/rich-suprstate-*.json
-app/**/*.json
-**/*.pem
-**/*.key
-
-# Data and model weights: bind-mounted by compose.yaml, never baked into the image
-app/models
-app/input_files
-app/output_files
-app/runs
-app/tracker_stubs
-**/*.pt
-**/*.pth
-
-# Not needed at runtime
-README.md
-Dockerfile
-compose.yaml
-.dockerignore
