@@ -16,3 +16,6 @@ rich-suprstate-*.json
 models/
 data/
 runs/
+
+# Mutation testing output (scripts/mutation.sh)
+.mutation/
