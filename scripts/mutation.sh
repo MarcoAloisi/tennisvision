@@ -9,14 +9,15 @@ docker run --rm \
   -v "$(pwd)":/src:ro \
   -v "$(pwd)/.mutation":/out \
   -v tennisvision-uv-cache:/root/.cache/uv \
+  -e MUTMUT_CHILDREN \
   python:3.13-slim sh -c '
     set -eu
     pip install -q uv==0.10.9
     mkdir /work
-    tar -C /src --exclude=./.venv --exclude=./.git --exclude=./data --exclude=./models --exclude=./.mutation --exclude=./.env --exclude=./*.env -cf - . | tar -C /work -xf -
+    tar -C /src --exclude=./.venv --exclude=./.git --exclude=./.claude --exclude=./data --exclude=./models --exclude=./.mutation --exclude=./.env --exclude=./*.env -cf - . | tar -C /work -xf -
     cd /work
     uv sync --locked -q
-    uv run -q --with mutmut==3.* mutmut run --max-children "${MUTMUT_CHILDREN:-$(nproc)}" "$@" > /out/run.log 2>&1 || true
-    uv run -q --with mutmut==3.* mutmut results --all true > /out/results.txt
+    uv run -q --with mutmut==3.* --with pytest-timeout mutmut run --max-children "${MUTMUT_CHILDREN:-$(nproc)}" "$@" > /out/run.log 2>&1 || true
+    uv run -q --with mutmut==3.* --with pytest-timeout mutmut results --all true > /out/results.txt
     tail -3 /out/run.log
   ' sh "$@"
