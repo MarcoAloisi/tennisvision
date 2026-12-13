@@ -90,3 +90,7 @@ Hay un test de extremo a extremo (`tests/test_pipeline.py`) con un punto sintét
 - La velocidad del tiro es la media del vuelo, bote incluido. Es menor que la del radar de la retransmisión, que mide la velocidad de salida.
 - El saque del jugador cercano no suele detectarse como golpe.
 - La precisión de los modelos de 2024 no está medida. Es el trabajo de la Fase 3.
+
+## Licencia
+
+[AGPL-3.0](LICENSE). Es la licencia de [Ultralytics](https://github.com/ultralytics/ultralytics), de la que depende la detección. Quien ofrezca una versión modificada como servicio web tiene que publicar su código fuente.
