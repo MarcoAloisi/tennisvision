@@ -176,12 +176,32 @@ def pick(cands: list[Candidate], min_score: float, min_motion: float) -> Label:
     return max(kept, key=lambda c: c[2])[:2] if kept else None
 
 
+def counts(labels: dict, preds: dict, keys: list, tol: float = 10) -> np.ndarray:
+    """(tp, fp, fn) summed over the frames in keys."""
+    return np.sum([match(labels[k], preds[k], tol) for k in keys], axis=0)
+
+
+def prf(tp: float, fp: float, fn: float) -> tuple[float, float, float]:
+    p, r = tp / max(tp + fp, 1), tp / max(tp + fn, 1)
+    return p, r, 2 * p * r / max(p + r, 1e-9)
+
+
 def f1(
     labels: dict, preds: dict, keys: list, tol: float = 10
 ) -> tuple[float, float, float]:
-    tp, fp, fn = np.sum([match(labels[k], preds[k], tol) for k in keys], axis=0)
-    p, r = tp / max(tp + fp, 1), tp / max(tp + fn, 1)
-    return p, r, 2 * p * r / max(p + r, 1e-9)
+    return prf(*counts(labels, preds, keys, tol))
+
+
+def clip_bootstrap(groups: list, statistic, n: int = 2000) -> np.ndarray:
+    """95 % interval of a statistic when whole clips are resampled. Frames of one clip
+    are correlated, so resampling frames would make the interval too narrow. The seed
+    is fixed, so two calls with the same number of clips draw the same resamples and
+    their difference is a paired comparison."""
+    rng = np.random.default_rng(0)
+    draws = rng.integers(0, len(groups), size=(n, len(groups)))
+    return np.percentile(
+        [statistic([groups[i] for i in d]) for d in draws], [2.5, 97.5]
+    )
 
 
 SCORES = [0.01, 0.05, 0.1, 0.15, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]
@@ -194,8 +214,16 @@ def score(models: list[str]) -> None:
     labels = read_labels(LABELS)
     tune = [k for k in labels if int(k[0][6:8]) % 2]
     test = [k for k in labels if not int(k[0][6:8]) % 2]
-    print(f"tune {len(tune)} frames, test {len(test)} frames (tolerance 10 px)\n")
-    print("model  variant          min_score  min_motion  precision  recall  f1")
+    clips = sorted({c for c, _ in test})
+    print(
+        f"tune {len(tune)} frames, test {len(test)} frames in {len(clips)} clips "
+        "(tolerance 10 px). Intervals: 95 %, clips resampled.\n"
+    )
+    print(
+        "model  variant          min_score  min_motion  precision  recall  f1"
+        "     f1 95 % CI    vs first row"
+    )
+    first: list[np.ndarray] | None = None
     for spec in models:
         name = spec.split("=", 1)[0]
         cands = load_candidates(spec, labels)
@@ -223,9 +251,26 @@ def score(models: list[str]) -> None:
             "1+2": best(scores, MOTIONS),
         }
         for variant, (s, m) in variants.items():
-            p, r, f = f1(labels, {k: pick(cands[k], s, m) for k in test}, test)
+            preds = {k: pick(cands[k], s, m) for k in test}
+            per_clip = [
+                counts(labels, preds, [k for k in test if k[0] == c]) for c in clips
+            ]
+            p, r, f = prf(*np.sum(per_clip, axis=0))
+            lo, hi = clip_bootstrap(per_clip, lambda g: prf(*np.sum(g, axis=0))[2])
+            if first is None:
+                first, delta = per_clip, ""
+            else:
+                d_lo, d_hi = clip_bootstrap(
+                    list(zip(per_clip, first, strict=True)),
+                    lambda g: (
+                        prf(*np.sum([a for a, _ in g], axis=0))[2]
+                        - prf(*np.sum([b for _, b in g], axis=0))[2]
+                    ),
+                )
+                delta = f"{f - prf(*np.sum(first, axis=0))[2]:+.3f} [{d_lo:+.3f}, {d_hi:+.3f}]"
             print(
                 f"{name:6} {variant:15} {s:10.2f}  {m:10}  {p:9.3f}  {r:6.3f}  {f:.3f}"
+                f"  [{lo:.3f}, {hi:.3f}]  {delta}"
             )
 
 
