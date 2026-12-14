@@ -228,7 +228,9 @@ def _build_mini_court(h: int, w: int, pad: int) -> _MiniCourt:
         return _panel_px(court_m, px_per_m)
 
     width = max(1, round(px_per_m / 8))
-    corners = (-DOUBLES_WIDTH / 2, LENGTH / 2), (DOUBLES_WIDTH / 2, -LENGTH / 2)
+    corners = np.array(
+        [[-DOUBLES_WIDTH / 2, LENGTH / 2], [DOUBLES_WIDTH / 2, -LENGTH / 2]]
+    )
     cv2.rectangle(base, px(corners[0]), px(corners[1]), (120, 80, 30), -1)
     for a, b in LINES:
         cv2.line(
@@ -279,8 +281,11 @@ def _draw_players(img: np.ndarray, scene: _Scene, layout: _Layout, i: int) -> No
 
 def _draw_ball(img: np.ndarray, scene: _Scene, layout: _Layout, i: int) -> None:
     lo = max(i - scene.trail_frames, 0)
-    seen = scene.ball_detected[lo:i] & ~np.isnan(scene.ball_px[lo:i]).any(axis=1)
-    path = [_pt(scene.ball_px[lo + k]) for k in np.flatnonzero(seen)]
+    path = [
+        p
+        for k in np.flatnonzero(scene.ball_detected[lo:i])
+        if (p := _pt(scene.ball_px[lo + k])) is not None
+    ]
     head = _pt(scene.ball_px[i])
     if head is not None:
         path.append(head)
@@ -301,7 +306,6 @@ def _draw_mini_court(
     img: np.ndarray, scene: _Scene, layout: _Layout, i: int, t: int
 ) -> None:
     court = layout.court
-    h, w = court.base.shape[:2]
     _blend_patch(img, court.base, court.x0, court.y0, 0.85)
 
     r = max(2, round(0.45 * court.px_per_m))

@@ -4,7 +4,7 @@ ARG PYTHON_VERSION=3.13
 
 # ---- builder: install the locked dependencies and the package into /opt/venv ----
 FROM python:${PYTHON_VERSION}-slim AS builder
-COPY --from=ghcr.io/astral-sh/uv:0.10.9 /uv /uvx /bin/
+COPY --from=ghcr.io/astral-sh/uv:0.13.15 /uv /uvx /bin/
 
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \

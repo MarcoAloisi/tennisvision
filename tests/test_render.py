@@ -205,7 +205,7 @@ def test_mini_court_follows_the_feet_and_only_the_mini_court():
         analysis,
         players={
             **analysis.players,
-            Side.NEAR: replace(near, feet_m=near.feet_m + [1.0, 0.0]),
+            Side.NEAR: replace(near, feet_m=near.feet_m + np.array([1.0, 0.0])),
         },
     )
     diff = changed(frame_at(analysis, 10), frame_at(moved, 10))
@@ -341,7 +341,8 @@ def test_a_hit_is_marked_on_the_mini_court_where_the_hitter_stood():
         mini_court(frame_at(without_players(analysis), i)),
     )
 
-    assert marker.any() and dot.any()
+    assert marker.any()
+    assert dot.any()
     np.testing.assert_allclose(centre(marker), centre(dot), atol=1.5)
 
 

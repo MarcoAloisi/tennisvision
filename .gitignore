@@ -19,3 +19,5 @@ runs/
 
 # Mutation testing output (scripts/mutation.sh)
 .mutation/
+.coverage
+htmlcov/

@@ -16,6 +16,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+from ultralytics.engine.results import Results
 
 from tennisvision.detection import BALL_MIN_CONFIDENCE, MOTION_GAP, grey, motion
 from tennisvision.video import iter_frames
@@ -145,10 +146,14 @@ def yolo_candidates(weights: Path, labels: dict[tuple[str, int], Label]) -> dict
                 color[i] = frame
         for t, frame in color.items():
             [result] = model.predict(frame, conf=0.01, verbose=False)
+            assert isinstance(result, Results)
+            assert result.boxes is not None
             boxes = result.boxes.cpu().numpy()
             out[(clip_name, t)] = [
-                (cx, cy, float(conf), motion(gray, t, (cx, cy)))
-                for (cx, cy), conf in zip(boxes.xywh[:, :2].tolist(), boxes.conf)
+                (cx, cy, float(conf), motion(gray, t, np.array((cx, cy))))
+                for (cx, cy), conf in zip(
+                    boxes.xywh[:, :2].tolist(), boxes.conf, strict=True
+                )
             ]
     return out
 
@@ -202,7 +207,7 @@ def score(models: list[str]) -> None:
         # YOLO confidences live in [0, 1]; WASB blob mass does not, and has no default cut.
         base = BALL_MIN_CONFIDENCE if max(all_scores) <= 1 else 0.0
 
-        def best(scores, motions):
+        def best(scores, motions, cands=cands):
             grid = [(s, m) for s in scores for m in motions]
             return max(
                 grid,

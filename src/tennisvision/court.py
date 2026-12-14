@@ -34,7 +34,8 @@ KEYPOINTS_M = np.array(
         [_S, -_SL],  # 11 near service line, right
         [0.0, _SL],  # 12 far service T
         [0.0, -_SL],  # 13 near service T
-    ]
+    ],
+    dtype=np.float64,
 )
 
 # Painted lines as pairs of keypoint indices, for drawing the court.

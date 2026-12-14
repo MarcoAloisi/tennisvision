@@ -14,6 +14,7 @@ Image or court coordinates are chosen by what is on the ground:
 
 from __future__ import annotations
 
+import itertools
 import math
 
 import numpy as np
@@ -346,7 +347,7 @@ def build_shots(
     where either player's feet are unknown are skipped.
     """
     shots = []
-    for start, end in zip(hits, hits[1:], strict=False):
+    for start, end in itertools.pairwise(hits):
         seconds = (end.frame - start.frame) / fps
         if start.hitter == end.hitter or seconds <= 0:
             continue
@@ -556,7 +557,9 @@ def _fill_short_gaps(values: FloatArray, max_gap: int) -> FloatArray:
 def _runs(mask: BoolArray) -> list[tuple[int, int]]:
     """Half-open index ranges of the consecutive True stretches of a mask."""
     edges = np.diff(np.concatenate([[0], mask.astype(np.int8), [0]]))
-    return list(zip(np.flatnonzero(edges == 1), np.flatnonzero(edges == -1)))
+    return list(
+        zip(np.flatnonzero(edges == 1), np.flatnonzero(edges == -1), strict=True)
+    )
 
 
 def _extend_back(mask: BoolArray, frames: int) -> BoolArray:

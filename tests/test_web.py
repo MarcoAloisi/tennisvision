@@ -105,9 +105,9 @@ class FakePipeline:
 def pipeline(monkeypatch):
     fake = FakePipeline()
     detection = types.ModuleType("tennisvision.detection")
-    detection.load_detectors = fake.load_detectors
+    vars(detection)["load_detectors"] = fake.load_detectors
     pipeline_module = types.ModuleType("tennisvision.pipeline")
-    pipeline_module.run = fake.run
+    vars(pipeline_module)["run"] = fake.run
     monkeypatch.setitem(sys.modules, "tennisvision.detection", detection)
     monkeypatch.setitem(sys.modules, "tennisvision.pipeline", pipeline_module)
     yield fake

@@ -33,7 +33,7 @@ BOUNCE_AT = 0.7  # fraction of each flight
 # Camera: doubles corners of the court -> image pixels (far side at the top).
 CAMERA = cv2.getPerspectiveTransform(
     court.KEYPOINTS_M[[0, 1, 2, 3]].astype(np.float32),
-    np.float32([[430, 150], [850, 150], [200, 650], [1080, 650]]),
+    np.array([[430, 150], [850, 150], [200, 650], [1080, 650]], dtype=np.float32),
 )
 
 

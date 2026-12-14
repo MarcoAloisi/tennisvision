@@ -105,7 +105,7 @@ def _open_writer(path: Path, meta: VideoMeta) -> tuple[cv2.VideoWriter, Path]:
         target = path.with_suffix(suffix)
         writer = cv2.VideoWriter(
             str(target),
-            cv2.VideoWriter_fourcc(*fourcc),
+            cv2.VideoWriter.fourcc(*fourcc),
             meta.fps,
             (meta.width, meta.height),
         )

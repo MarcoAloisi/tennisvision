@@ -48,10 +48,10 @@ META = VideoMeta(fps=25.0, width=W, height=H, frame_count=8)
 # trapezoid with the far baseline at the top, the rest follow from the homography.
 CAMERA = cv2.getPerspectiveTransform(
     KEYPOINTS_M[[0, 1, 2, 3]].astype(np.float32),
-    np.float32([[430, 150], [850, 150], [200, 650], [1080, 650]]),
+    np.array([[430, 150], [850, 150], [200, 650], [1080, 650]], dtype=np.float32),
 )
-TRUE_KEYPOINTS = cv2.perspectiveTransform(
-    KEYPOINTS_M.reshape(-1, 1, 2), CAMERA
+TRUE_KEYPOINTS = np.asarray(
+    cv2.perspectiveTransform(KEYPOINTS_M.reshape(-1, 1, 2), CAMERA), dtype=np.float64
 ).reshape(-1, 2)
 
 SENTINEL = CourtCalibration(
@@ -167,7 +167,9 @@ def test_a_keypoint_missing_in_one_frame_still_gets_a_value(serve, fit_recorder)
 def test_one_gross_outlier_frame_does_not_move_the_real_calibration(serve):
     serve(8)
     offsets = [0.0, 0.0, 0.0, 0.0, 300.0]
-    detectors, _ = fake_detectors(lambda i: TRUE_KEYPOINTS + [offsets[i], 0.0])
+    detectors, _ = fake_detectors(
+        lambda i: TRUE_KEYPOINTS + np.array([offsets[i], 0.0])
+    )
 
     result = detect(VIDEO, detectors)
 
@@ -389,24 +391,20 @@ def test_people_tracking_keeps_low_confidence_boxes_for_the_tracker(
 
 def test_detect_reads_a_real_video_file(tmp_path, fit_recorder):
     path = tmp_path / "point.mp4"
-    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), 25.0, (64, 48))
+    writer = cv2.VideoWriter(str(path), cv2.VideoWriter.fourcc(*"mp4v"), 25.0, (64, 48))
     for index in range(7):
         writer.write(np.full((48, 64, 3), 30 * index, np.uint8))
     writer.release()
-    calls = Calls()
-
-    def people(frame: np.ndarray) -> list[PersonDetection]:
-        calls.people.append(frame.shape)
-        return []
+    court_frames: list[np.ndarray] = []
 
     def court(frame: np.ndarray) -> np.ndarray:
-        calls.court.append(frame.shape)
+        court_frames.append(frame)
         return TRUE_KEYPOINTS
 
-    detectors = Detectors(people=people, ball=lambda frame: [], court=court)
+    detectors = Detectors(people=lambda frame: [], ball=lambda frame: [], court=court)
 
     result = detect(path, detectors)
 
     assert len(result.people) == len(result.ball) == 7
-    assert len(calls.court) == COURT_CALIBRATION_FRAMES
+    assert len(court_frames) == COURT_CALIBRATION_FRAMES
     assert (result.meta.width, result.meta.height) == (64, 48)

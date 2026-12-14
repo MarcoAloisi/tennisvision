@@ -87,9 +87,9 @@ class Detectors:
 
 
 def people_from_result(result: Results) -> list[PersonDetection]:
-    boxes = result.boxes.cpu().numpy()
-    if len(boxes) == 0:
+    if result.boxes is None or len(result.boxes) == 0:
         return []
+    boxes = result.boxes.cpu().numpy()
     # boxes.id is None when the tracker confirmed no track this frame.
     track_ids = (
         [None] * len(boxes) if boxes.id is None else boxes.id.astype(int).tolist()
@@ -103,6 +103,8 @@ def people_from_result(result: Results) -> list[PersonDetection]:
 
 
 def balls_from_result(result: Results) -> list[BallDetection]:
+    if result.boxes is None:
+        return []
     boxes = result.boxes.cpu().numpy()
     order = np.argsort(-boxes.conf, kind="stable")
     return [
@@ -223,6 +225,7 @@ def load_detectors(models_dir: Path) -> Detectors:
     def ball(frame: Frame) -> list[BallDetection]:
         # predict, not track: a tracker adds nothing for one tiny fast object.
         [result] = ball_model.predict(frame, conf=BALL_MIN_CONFIDENCE, verbose=False)
+        assert isinstance(result, Results)  # predict() yields tensors only with embed=
         return balls_from_result(result)
 
     def reset_tracking() -> None:
