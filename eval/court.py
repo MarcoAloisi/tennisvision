@@ -8,12 +8,13 @@ Labels go to data/labels/court.csv (local only: the clips are copyrighted).
 Labelling: someone gives the 4 outer corners of the court to about 10 px (corners.csv).
 A homography from them seeds all 14 keypoints, and each is then moved to where the two
 painted lines that meet there actually cross: both lines are fitted to the white ridge
-in the image, sub-pixel. The labels come from the image, not from the models under
+in the image, sub-pixel (tennisvision.court_lines). The labels come from the image, not from the models under
 test. The same refinement then follows the court every STRIDE frames, so the labels
 also show whether the camera moves after the frames the pipeline calibrates on.
 
 `score` runs each model the way the pipeline does: on the first
-COURT_CALIBRATION_FRAMES frames, median per keypoint, then fit_calibration.
+COURT_CALIBRATION_FRAMES frames, median per keypoint, then fit_calibration. It scores
+every model twice, as it predicts and snapped to the painted lines (court_lines).
 """
 
 import argparse
@@ -24,104 +25,19 @@ import cv2
 import numpy as np
 
 from tennisvision.calibration import CalibrationError, fit_calibration
-from tennisvision.court import KEYPOINTS_M, LINES
-from tennisvision.detection import COURT_CALIBRATION_FRAMES, load_court_model
+from tennisvision.court import KEYPOINTS_M
+from tennisvision.court_lines import snap_to_lines
+from tennisvision.detection import COURT_CALIBRATION_FRAMES, load_court_model, snapped
 from tennisvision.video import iter_frames
 
 CLIPS = Path("data/clips/points")
 LABELS = Path("data/labels/court.csv")
 STRIDE = 25  # frames between saved labels: 1 s at 25 fps
-TRACK_STEP = (
-    1  # refine every frame: the camera pans up to ~10 px a frame during a point
-)
-
-# The two painted lines (indices into court.LINES) that cross at each keypoint.
-CROSSING = [(0, 2), (0, 3), (1, 2), (1, 3), (0, 4), (1, 4), (0, 5), (1, 5),
-            (6, 4), (6, 5), (7, 4), (7, 5), (6, 8), (7, 8)]  # fmt: skip
-REACH = 120  # px along each line used for its local fit
-SKIP = 12  # px around the crossing itself, where the other line hides the ridge
-QA_MAX_RMS_PX = (
-    3.0  # frames whose labels fit no flat court better than this are flagged
-)
-# A keypoint that the flat court through the others misses by more than this is not on
-# the paint (a player stands on it). Lens distortion alone misses the near corners by
-# 5-7 px on every frame of our clips; occluded points missed by 15 or more.
-OFF_PLANE_PX = 10.0
-
-
-def whiteness(frame: np.ndarray) -> np.ndarray:
-    # A painted line is bright in all three channels; the court and its logos are not.
-    return cv2.GaussianBlur(frame.min(axis=2).astype(np.float32), (3, 3), 0)
-
-
-def ridge_points(
-    white: np.ndarray, origin, direction, ends, half_width: float
-) -> np.ndarray:
-    """Sub-pixel centres of a bright line, sampled across it near `origin`."""
-    normal = np.array([-direction[1], direction[0]])
-    span = np.arange(-half_width, half_width + 0.5, 0.5)
-    lo, hi = sorted(float((e - origin) @ direction) for e in ends)
-    points = []
-    for s in np.arange(-REACH, REACH + 1, 2.0):
-        if abs(s) < SKIP or not lo <= s <= hi:
-            continue
-        across = origin + s * direction + span[:, None] * normal
-        profile = cv2.remap(
-            white,
-            across[:, 0].astype(np.float32)[None],
-            across[:, 1].astype(np.float32)[None],
-            cv2.INTER_LINEAR,
-        )[0]
-        peak = int(np.argmax(profile))
-        floor = float(np.median(profile))
-        bright = profile > (profile[peak] + floor) / 2
-        if (
-            profile[peak] - floor < 30
-            or bright.sum() * 0.5 > 12
-            or not 0 < peak < len(span) - 1
-        ):
-            continue  # no line here: occluded, or a wide bright blob such as the net tape
-        a, b, c = profile[peak - 1 : peak + 2]
-        offset = 0.5 * (a - c) / (a - 2 * b + c) if a - 2 * b + c < 0 else 0.0
-        points.append(origin + s * direction + (span[peak] + offset * 0.5) * normal)
-    return np.array(points)
-
-
-def fit_line(points: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    vx, vy, x0, y0 = cv2.fitLine(
-        points.astype(np.float32), cv2.DIST_HUBER, 0, 0.01, 0.01
-    ).ravel()
-    return np.array([x0, y0]), np.array([vx, vy])
-
-
-def intersect(p, d, q, e) -> np.ndarray:
-    t = np.linalg.solve(np.column_stack([d, -e]), q - p)[0]
-    return p + t * d
-
-
-def refine(frame: np.ndarray, seeds: np.ndarray) -> np.ndarray:
-    """Move each seed keypoint to the crossing of its two painted lines. NaN if a line
-    is not visible enough near it."""
-    white = whiteness(frame)
-    out = np.full_like(seeds, np.nan)
-    for k, pair in enumerate(CROSSING):
-        point = seeds[k]
-        for half_width in (15.0, 4.0):  # find the lines, then fit them tightly
-            lines = []
-            for line in pair:
-                a, b = seeds[LINES[line][0]], seeds[LINES[line][1]]
-                direction = (b - a) / np.linalg.norm(b - a)
-                ends = (a, b)  # sample only the painted segment, not beyond it
-                found = ridge_points(white, point, direction, ends, half_width)
-                if len(found) < 8:
-                    break
-                lines.append(fit_line(found))
-            if len(lines) < 2:
-                point = np.full(2, np.nan)
-                break
-            point = intersect(*lines[0], *lines[1])
-        out[k] = point
-    return out
+# Refine every frame: the camera pans up to ~10 px a frame during a point.
+TRACK_STEP = 1
+# Frames whose labels fit no flat court better than this are flagged for a look.
+# Lens distortion alone leaves 0.9-1.5 px on our clips.
+QA_MAX_RMS_PX = 3.0
 
 
 def planar_rms(points: np.ndarray) -> float:
@@ -130,24 +46,6 @@ def planar_rms(points: np.ndarray) -> float:
     h, _ = cv2.findHomography(KEYPOINTS_M[ok], points[ok], 0)
     proj = cv2.perspectiveTransform(KEYPOINTS_M[ok][None], h)[0]
     return float(np.sqrt(np.mean(np.sum((proj - points[ok]) ** 2, axis=1))))
-
-
-def drop_off_plane(points: np.ndarray) -> np.ndarray:
-    """Drop, one at a time, the keypoint that the flat court through all the others
-    misses by more than OFF_PLANE_PX: a line fitted to a player's leg, not to paint."""
-    points = points.copy()
-    while (ok := np.isfinite(points).all(axis=1)).sum() > 5:
-        miss = np.zeros(len(points))
-        for k in np.flatnonzero(ok):
-            rest = ok.copy()
-            rest[k] = False
-            h, _ = cv2.findHomography(KEYPOINTS_M[rest], points[rest], 0)
-            seen = cv2.perspectiveTransform(KEYPOINTS_M[k][None, None], h)[0, 0]
-            miss[k] = np.linalg.norm(seen - points[k])
-        if miss.max() <= OFF_PLANE_PX:
-            break
-        points[np.argmax(miss)] = np.nan
-    return points
 
 
 def label(corners_csv: Path, stride: int) -> None:
@@ -163,7 +61,7 @@ def label(corners_csv: Path, stride: int) -> None:
         for i, frame in enumerate(iter_frames(CLIPS / row["clip"])):
             if i % TRACK_STEP:
                 continue
-            refined = drop_off_plane(refine(frame, points))
+            refined = snap_to_lines(frame, points)
             ok = np.isfinite(refined).all(axis=1)
             if ok.sum() < 6:  # a cut to another camera, or a pan faster than tracked
                 print(f"{row['clip']} f{i:04d}: court lost, stop following it")
@@ -206,30 +104,33 @@ def score(models: list[str]) -> None:
     for spec in models:
         name, weights = spec.split("=", 1)
         model = load_court_model(Path(weights))
-        raw, fitted, metres, later, floor, failed = [], [], [], [], [], []
-        for clip in clips:
-            frames = iter_frames(CLIPS / clip)
-            samples = [model(next(frames)) for _ in range(COURT_CALIBRATION_FRAMES)]
-            predicted = np.median(np.stack(samples), axis=0)  # as detection._calibrate
-            first = labels[(clip, 0)]
-            ok = np.isfinite(first).all(axis=1)
-            best, _ = cv2.findHomography(first[ok], KEYPOINTS_M[ok], 0)
-            seen = cv2.perspectiveTransform(first[ok][None], best)[0]
-            floor.append(np.linalg.norm(seen - KEYPOINTS_M[ok], axis=1))
-            raw.append(np.linalg.norm(predicted - first, axis=1))
-            try:
-                calibration = fit_calibration(predicted, (1920, 1080))
-            except CalibrationError:
-                failed.append(clip)
-                continue
-            fitted.append(np.linalg.norm(calibration.keypoints_px - first, axis=1))
-            for (c, t), truth in labels.items():
-                if c == clip:
-                    err = np.linalg.norm(
-                        calibration.to_court(truth) - KEYPOINTS_M, axis=1
-                    )
-                    (metres if t == 0 else later).append(err)
-        report(name, raw, fitted, metres, later, floor, failed, len(clips))
+        for variant, court in ((name, model), (f"{name} + snapped", snapped(model))):
+            score_one(variant, court, labels, clips)
+
+
+def score_one(name, court, labels, clips) -> None:
+    raw, fitted, metres, later, floor, failed = [], [], [], [], [], []
+    for clip in clips:
+        frames = iter_frames(CLIPS / clip)
+        samples = [court(next(frames)) for _ in range(COURT_CALIBRATION_FRAMES)]
+        predicted = np.nanmedian(np.stack(samples), axis=0)  # as detection._calibrate
+        first = labels[(clip, 0)]
+        ok = np.isfinite(first).all(axis=1)
+        best, _ = cv2.findHomography(first[ok], KEYPOINTS_M[ok], 0)
+        seen = cv2.perspectiveTransform(first[ok][None], best)[0]
+        floor.append(np.linalg.norm(seen - KEYPOINTS_M[ok], axis=1))
+        raw.append(np.linalg.norm(predicted - first, axis=1))
+        try:
+            calibration = fit_calibration(predicted, (1920, 1080))
+        except CalibrationError:
+            failed.append(clip)
+            continue
+        fitted.append(np.linalg.norm(calibration.keypoints_px - first, axis=1))
+        for (c, t), truth in labels.items():
+            if c == clip:
+                err = np.linalg.norm(calibration.to_court(truth) - KEYPOINTS_M, axis=1)
+                (metres if t == 0 else later).append(err)
+    report(name, raw, fitted, metres, later, floor, failed, len(clips))
 
 
 def report(name, raw, fitted, metres, later, floor, failed, n_clips) -> None:

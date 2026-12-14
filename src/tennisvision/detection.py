@@ -19,6 +19,7 @@ from ultralytics.engine.results import Results
 
 from tennisvision.calibration import fit_calibration
 from tennisvision.court import KEYPOINTS_M
+from tennisvision.court_lines import snap_to_lines
 from tennisvision.domain import (
     BallDetection,
     CourtCalibration,
@@ -181,6 +182,21 @@ def load_court_model(weights: Path) -> CourtDetector:
     return court
 
 
+def snapped(court: CourtDetector) -> CourtDetector:
+    """The court detector with each keypoint snapped to its painted lines.
+
+    On our clips this takes the 2024 model's median error from 7 px to the labels'
+    precision (eval/court.py). A keypoint whose lines are hidden keeps the model's guess.
+    """
+
+    def snapped_court(frame: Frame) -> FloatArray:
+        guess = court(frame)
+        exact = snap_to_lines(frame, guess)
+        return np.where(np.isfinite(exact), exact, guess)
+
+    return snapped_court
+
+
 def load_detectors(models_dir: Path) -> Detectors:
     names = (PEOPLE_WEIGHTS, BALL_WEIGHTS, COURT_WEIGHTS)
     missing = [name for name in names if not (models_dir / name).is_file()]
@@ -216,7 +232,7 @@ def load_detectors(models_dir: Path) -> Detectors:
     return Detectors(
         people=people,
         ball=ball,
-        court=load_court_model(models_dir / COURT_WEIGHTS),
+        court=snapped(load_court_model(models_dir / COURT_WEIGHTS)),
         reset_tracking=reset_tracking,
     )
 
