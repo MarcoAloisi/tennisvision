@@ -19,7 +19,8 @@ vídeo ──► detección ──► calibración ──► analítica ──�
 |---|---|
 | `domain.py` | Los tipos que comparten todas las etapas |
 | `court.py` | La geometría de la pista ITF en metros |
-| `detection.py` | Una pasada por el vídeo: personas (YOLO + BoT-SORT), pelota (YOLO) y keypoints de la pista (ResNet50) |
+| `detection.py` | Una pasada por el vídeo: personas (YOLO + BoT-SORT), pelota (YOLO26 y un filtro de movimiento) y keypoints de la pista (ResNet50) |
+| `court_lines.py` | Encaja cada keypoint de la pista en el cruce de sus líneas pintadas, con precisión sub-píxel |
 | `calibration.py` | La homografía imagen → pista con RANSAC, a partir de los keypoints |
 | `analytics.py` | Elige a los dos jugadores entre todas las personas, limpia la trayectoria de la pelota, detecta golpes y calcula tiros y estadísticas |
 | `render.py`, `video.py` | Dibuja los overlays y escribe WebM (VP9), que se reproduce en el navegador |
@@ -93,12 +94,31 @@ uv run ruff format       # formato
 
 Hay un test de extremo a extremo (`tests/test_pipeline.py`) con un punto sintético filmado por una cámara virtual cuyas respuestas se conocen. Los detectores devuelven la verdad, y el test comprueba todo lo que va después de las redes neuronales: calibración, elección de jugadores, golpes, velocidades, render y vídeo.
 
+## Precisión medida
+
+Medida en 22 puntos de una retransmisión real (semifinal del Open de Australia 2026), con etiquetas propias. El vídeo y las etiquetas no se publican porque el vídeo tiene derechos. Los scripts para repetir la medida con tus propios clips están en `eval/`.
+
+**Pelota** (`eval/ball.py`, 129 frames de prueba). Los umbrales se eligieron en otros 11 puntos.
+
+| | Precisión | Recall | F1 |
+|---|---|---|---|
+| Solo el modelo | 0,77 | 0,85 | 0,81 |
+| Modelo + filtro de movimiento | 0,94 | 0,90 | **0,92** |
+
+**Pista** (`eval/court.py`, 3.578 keypoints en 256 frames). El error está medido sobre el suelo, en metros.
+
+| | Error del keypoint | Suelo, inicio del punto (máx.) | Suelo, resto del punto (p95) |
+|---|---|---|---|
+| Modelo de 2024 | 7,1 px | 0,35 m (0,81) | 1,08 m |
+| Modelo + ajuste a las líneas | 1,0 px | **0,02 m** (0,09) | 0,72 m |
+
+El límite de la lente es 0,02 m: es el error de la mejor homografía posible. El error que queda en el resto del punto viene de la cámara, que se mueve en 8 de los 22 puntos mientras la calibración se hace solo al principio.
+
 ## Limitaciones conocidas
 
-- Necesita un plano fijo de la pista durante el punto. Los cortes de cámara no están soportados.
+- La pista se calibra con los 5 primeros frames y se supone que la cámara no se mueve. En 8 de los 22 puntos medidos la cámara se desplaza entre 14 y 79 px, y ahí el error sobre el suelo llega a 2,4 m. Los cortes de cámara no están soportados.
 - La velocidad del tiro es la media del vuelo, bote incluido. Es menor que la del radar de la retransmisión, que mide la velocidad de salida.
 - El saque del jugador cercano no suele detectarse como golpe.
-- La precisión de los modelos de 2024 no está medida. Es el trabajo de la Fase 3.
 
 ## Licencia
 
