@@ -34,7 +34,7 @@ def clip(tmp_path: Path) -> Path:
     # Written with cv2 directly (MJPG always works) so the reader tests do not
     # depend on write_video.
     path = tmp_path / "clip.avi"
-    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"MJPG"), FPS, (W, H))
+    writer = cv2.VideoWriter(str(path), cv2.VideoWriter.fourcc(*"MJPG"), FPS, (W, H))
     for frame in synthetic_frames():
         writer.write(frame)
     writer.release()
@@ -57,7 +57,9 @@ def test_iter_frames_streams_every_frame_as_bgr(clip: Path):
     assert count == N
     # The orange disc centred at (10, H // 2) must keep its channel order.
     b, g, r = (int(v) for v in first[H // 2, 10])
-    assert b < 60 and r > 200 and 140 < g < 255
+    assert b < 60
+    assert r > 200
+    assert 140 < g < 255
 
 
 def test_write_video_round_trips_through_a_browser_codec(clip: Path, tmp_path: Path):
@@ -91,7 +93,7 @@ def test_write_video_rejects_a_frame_of_the_wrong_size_and_leaves_no_file(
 
 def test_write_video_rejects_an_empty_stream(tmp_path: Path):
     meta = VideoMeta(fps=FPS, width=W, height=H, frame_count=0)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="no frames to write"):
         write_video(tmp_path / "empty.webm", [], meta)
     assert list(tmp_path.glob("empty.*")) == []
 
@@ -107,7 +109,7 @@ def test_missing_file_raises_instead_of_returning_nothing(tmp_path: Path):
 def test_a_file_that_is_not_a_video_raises_value_error(tmp_path: Path):
     fake = tmp_path / "fake.mp4"
     fake.write_text("this is not a video")
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="cannot decode"):
         read_meta(fake)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="cannot decode"):
         next(iter_frames(fake))

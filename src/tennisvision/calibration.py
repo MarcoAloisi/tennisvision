@@ -74,16 +74,17 @@ def fit_calibration(
 
     # Fit court -> image and invert afterwards: RANSAC measures its threshold in the
     # destination space, so this way it is in pixels and not in meters.
-    court_to_image, mask = cv2.findHomography(
+    found_homography, mask = cv2.findHomography(
         KEYPOINTS_M[found],
         keypoints[found],
         cv2.RANSAC,
         ransac_threshold_px(image_size),
     )
-    if court_to_image is None:
+    if found_homography is None:
         raise CalibrationError(
             "no homography fits the keypoints (found points collinear or inconsistent)"
         )
+    court_to_image = np.asarray(found_homography, dtype=np.float64)
 
     inliers = mask.ravel().astype(bool)
     n_inliers = int(inliers.sum())
@@ -107,7 +108,8 @@ def fit_calibration(
 
 
 def _project(points: FloatArray, homography: FloatArray) -> FloatArray:
-    return cv2.perspectiveTransform(points.reshape(-1, 1, 2), homography).reshape(-1, 2)
+    projected = cv2.perspectiveTransform(points.reshape(-1, 1, 2), homography)
+    return np.asarray(projected, dtype=np.float64).reshape(-1, 2)
 
 
 def _require_plausible_view(court_to_image: FloatArray, projected: FloatArray) -> None:

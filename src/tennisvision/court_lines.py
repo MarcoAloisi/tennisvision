@@ -44,11 +44,13 @@ def snap_to_lines(frame: np.ndarray, keypoints_px: FloatArray) -> FloatArray:
         # Find both lines, then fit them again around the crossing just found. The
         # window stays wider than the widest line: its median must be the court.
         for half_width in (SEARCH_PX, MAX_WIDTH_PX):
-            lines = [_fit_line(white, point, seeds, line, half_width) for line in pair]
-            if any(line is None for line in lines):
+            first, second = (
+                _fit_line(white, point, seeds, line, half_width) for line in pair
+            )
+            if first is None or second is None:
                 point = np.full(2, np.nan)
                 break
-            point = _intersect(*lines[0], *lines[1])
+            point = _intersect(*first, *second)
         out[k] = point
     return drop_off_plane(out)
 

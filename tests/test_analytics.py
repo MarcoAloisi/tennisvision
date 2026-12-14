@@ -77,17 +77,20 @@ class Camera:
         )
 
     def calibration(self) -> CourtCalibration:
-        keypoints = self.project(np.c_[KEYPOINTS_M, np.zeros(len(KEYPOINTS_M))])
-        homography, _ = cv2.findHomography(keypoints, KEYPOINTS_M)
+        keypoints = self.project(
+            np.column_stack([KEYPOINTS_M, np.zeros(len(KEYPOINTS_M))])
+        )
+        found, _ = cv2.findHomography(keypoints, KEYPOINTS_M)
+        homography = np.asarray(found, dtype=np.float64)
         return CourtCalibration(homography, keypoints, reprojection_error_px=0.0)
 
     def person_boxes(self, feet_m: FloatArray) -> FloatArray:
         """(N, 2) court positions -> (N, 4) boxes of a person standing there."""
-        ground = np.c_[feet_m, np.zeros(len(feet_m))]
+        ground = np.column_stack([feet_m, np.zeros(len(feet_m))])
         foot = self.project(ground)
-        head = self.project(ground + [0.0, 0.0, PLAYER_HEIGHT_M])
-        left = self.project(ground - [0.35, 0.0, 0.0])
-        right = self.project(ground + [0.35, 0.0, 0.0])
+        head = self.project(ground + np.array([0.0, 0.0, PLAYER_HEIGHT_M]))
+        left = self.project(ground - np.array([0.35, 0.0, 0.0]))
+        right = self.project(ground + np.array([0.35, 0.0, 0.0]))
         return np.c_[left[:, 0], head[:, 1], right[:, 0], foot[:, 1]]
 
 
@@ -467,7 +470,8 @@ def test_a_player_unseen_for_up_to_a_second_is_followed_past_the_gap(
         if seen.start == 0 or followed:
             assert known.all()
             error = np.linalg.norm(feet[seen] - world.feet[Side.NEAR][seen], axis=1)
-            assert error.mean() < 0.35 and error.max() < 1.0
+            assert error.mean() < 0.35
+            assert error.max() < 1.0
         else:
             assert not known.any()
 
@@ -492,7 +496,7 @@ def test_someone_who_shows_up_where_or_when_the_player_could_not_be_is_a_strange
         for i, frame in enumerate(world.detections.people)
     ]
     last = world.feet[Side.NEAR][switch - 1]
-    spot = last + [0.5, 0.0] if spot is None else np.array(spot)
+    spot = last + np.array([0.5, 0.0]) if spot is None else np.array(spot)
     stranger = np.full((n, 2), np.nan)
     stranger[switch + round(delay_s * fps) :] = spot
     detections = with_person(replace(world.detections, people=people), 50, stranger)
@@ -970,7 +974,8 @@ def test_empty_and_tiny_clips_give_empty_but_complete_results(frames):
     analysis = analyze(blank(frames))
 
     assert set(analysis.players) == set(Side)
-    assert analysis.hits == [] and analysis.shots == []
+    assert analysis.hits == []
+    assert analysis.shots == []
     assert analysis.ball.centers_px.shape == (frames, 2)
     for side in Side:
         assert analysis.players[side].feet_m.shape == (frames, 2)

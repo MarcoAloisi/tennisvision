@@ -23,7 +23,7 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: "0.10.9"
+          # No version: setup-uv reads required-version from pyproject.toml.
           enable-cache: true
       # --only-group dev installs ruff alone, not the ~2 GB of runtime dependencies.
       - run: uv run --locked --only-group dev ruff check
@@ -38,9 +38,11 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: "0.10.9"
           enable-cache: true
-      - run: uv run --locked pytest
+      # ty needs the runtime dependencies (numpy, cv2, torch) to check types, so it runs here.
+      - run: uv run --locked ty check
+      - run: uv run --locked coverage run -m pytest
+      - run: uv run --locked coverage report
 
   docker:
     runs-on: ubuntu-latest

@@ -173,7 +173,9 @@ def test_the_same_model_error_is_accepted_at_every_resolution(width):
     height = width * 9 // 16
     camera = cv2.getPerspectiveTransform(
         KEYPOINTS_M[[0, 1, 2, 3]].astype(np.float32),
-        np.float32([[430, 150], [850, 150], [200, 650], [1080, 650]]) * width / 1280,
+        np.array([[430, 150], [850, 150], [200, 650], [1080, 650]], dtype=np.float32)
+        * width
+        / 1280,
     )
     true = cv2.perspectiveTransform(KEYPOINTS_M.reshape(-1, 1, 2), camera).reshape(
         -1, 2
@@ -196,7 +198,7 @@ def test_the_same_model_error_is_accepted_at_every_resolution(width):
 
 @pytest.mark.parametrize("size", [(0, 720), (1280, 0)])
 def test_a_degenerate_image_size_is_a_caller_bug(size):
-    with pytest.raises(ValueError) as raised:
+    with pytest.raises(ValueError, match="image_size must be positive") as raised:
         fit_calibration(TRUE_KEYPOINTS_PX, size)
 
     assert not isinstance(raised.value, CalibrationError)
@@ -213,7 +215,7 @@ def test_side_of_follows_the_net():
 
 
 def test_wrong_shape_is_a_caller_bug_not_a_calibration_failure():
-    with pytest.raises(ValueError) as raised:
+    with pytest.raises(ValueError, match="expected keypoints of shape") as raised:
         fit_calibration(np.zeros((13, 2)), IMAGE_SIZE)
 
     assert not isinstance(raised.value, CalibrationError)

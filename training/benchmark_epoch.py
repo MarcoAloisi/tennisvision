@@ -61,9 +61,12 @@ def main() -> None:
     model.add_callback(
         "on_train_epoch_end", lambda _: marks.append(time.perf_counter())
     )
-    trainer_args = dict(
-        data=f"{dataset.location}/data.yaml", epochs=EPOCHS, batch=BATCH, imgsz=IMGSZ
-    )
+    trainer_args = {
+        "data": f"{dataset.location}/data.yaml",
+        "epochs": EPOCHS,
+        "batch": BATCH,
+        "imgsz": IMGSZ,
+    }
     model.train(
         **trainer_args,
         val=False,
@@ -73,7 +76,7 @@ def main() -> None:
         exist_ok=True,
     )
 
-    epochs = [end - start for start, end in zip(marks[::2], marks[1::2])]
+    epochs = [end - start for start, end in zip(marks[::2], marks[1::2], strict=True)]
     images = len(model.trainer.train_loader.dataset)
     steady = statistics.median(epochs[1:])
     print(
