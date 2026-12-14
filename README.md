@@ -46,7 +46,7 @@ models/
 - `ball_v2_1280.pt`: [marcoaloisi/tennisvision-ball](https://huggingface.co/marcoaloisi/tennisvision-ball) en Hugging Face, público, con su model card (datos, métricas y limitaciones).
 
   ```bash
-  hf download marcoaloisi/tennisvision-ball ball_v2_1280.pt --local-dir models
+  uvx hf download marcoaloisi/tennisvision-ball ball_v2_1280.pt --local-dir models
   ```
 
   Licencia AGPL-3.0. Está entrenado con [tennis ball detection](https://universe.roboflow.com/viren-dhanwani/tennis-ball-detection) de Viren Dhanwani (CC BY 4.0).
@@ -98,21 +98,26 @@ Hay un test de extremo a extremo (`tests/test_pipeline.py`) con un punto sintét
 
 Medida en 22 puntos de una retransmisión real (semifinal del Open de Australia 2026), con etiquetas propias. El vídeo y las etiquetas no se publican porque el vídeo tiene derechos. Los scripts para repetir la medida con tus propios clips están en `eval/`.
 
-**Pelota** (`eval/ball.py`, 129 frames de prueba). Los umbrales se eligieron en otros 11 puntos.
+**Pelota** (`eval/ball.py`, 129 frames de prueba en 11 puntos). Los umbrales se eligieron en los otros 11 puntos. Entre corchetes, el intervalo de confianza del 95 %, remuestreando puntos enteros: los frames de un mismo punto se parecen y remuestrearlos por separado daría un intervalo demasiado estrecho.
 
 | | Precisión | Recall | F1 |
 |---|---|---|---|
-| Solo el modelo | 0,77 | 0,85 | 0,81 |
-| Modelo + filtro de movimiento | 0,94 | 0,90 | **0,92** |
+| Solo el modelo | 0,77 | 0,85 | 0,81 [0,71–0,86] |
+| Modelo + filtro de movimiento | 0,94 | 0,90 | **0,92** [0,87–0,95] |
 
-**Pista** (`eval/court.py`, 3.578 keypoints en 256 frames). El error está medido sobre el suelo, en metros.
+La mejora del filtro, comparada por pares en los mismos puntos, es de +0,11 de F1 [+0,07, +0,17]. Todo es un solo partido con una sola cámara.
 
-| | Error del keypoint | Suelo, inicio del punto (máx.) | Suelo, resto del punto (p95) |
-|---|---|---|---|
-| Modelo de 2024 | 7,1 px | 0,35 m (0,81) | 1,08 m |
-| Modelo + ajuste a las líneas | 1,0 px | **0,02 m** (0,09) | 0,72 m |
+**Pista** (`eval/court.py`, 3.578 keypoints en 256 frames). El error está medido sobre el suelo, en metros. Entre corchetes, el intervalo de confianza del 95 % de la mediana, remuestreando puntos enteros.
 
-El límite de la lente es 0,02 m: es el error de la mejor homografía posible. El error que queda en el resto del punto viene de la cámara, que se mueve en 8 de los 22 puntos mientras la calibración se hace solo al principio.
+| | Error del keypoint | Suelo, inicio del punto (máx.) | Suelo, keypoint fuera del ajuste (máx.) | Suelo, resto del punto (p95) |
+|---|---|---|---|---|
+| Modelo de 2024 | 7,1 px | 0,35 m [0,32–0,38] (0,81) | 0,35 m (0,81) | 1,08 m |
+| Modelo + ajuste a las líneas | 1,0 px | **0,02 m** [0,02–0,02] (0,09) | 0,03 m (0,16) | 0,72 m |
+
+- **Keypoint fuera del ajuste:** la calibración se ajusta con 13 keypoints y se mide en el que falta. Una homografía con 14 puntos se dobla hacia cada uno de ellos; el punto que no vio dice cómo mapea el resto de la pista.
+- **El límite de la lente es 0,02 m:** es el error de la mejor homografía posible sobre las etiquetas.
+- **El resto del punto:** el error que queda viene de la cámara, que se mueve en 8 de los 22 puntos mientras la calibración se hace solo al principio.
+- **Cómo se hicieron las etiquetas:** con el mismo ajuste a las líneas, partiendo de 4 esquinas marcadas a mano. Por eso la fila "+ ajuste a las líneas" mide sobre todo coherencia con ese método (reproduce las etiquetas a 0,09 px). Que las etiquetas estén donde se cruzan de verdad las líneas lo comprobó una revisión a ciegas de 30 recortes: mediana de 1,0 px. Para una medida del todo independiente, `eval/court.py clicks` genera una página para marcar a mano los 14 keypoints del primer frame de cada punto, y `score --truth` mide contra esas etiquetas.
 
 ## Limitaciones conocidas
 
