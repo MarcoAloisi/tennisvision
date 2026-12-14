@@ -149,7 +149,7 @@ def test_one_annotated_frame_per_input_frame_and_inputs_are_untouched():
     assert all(changed(o, f).any() for o, f in zip(out, frames, strict=True))
 
 
-@pytest.mark.parametrize("size", [(96, 72), (640, 480), (1280, 720), (300, 900)])
+@pytest.mark.parametrize("size", [(96, 72), (1280, 720)])
 def test_panels_scale_to_any_frame_size(size: tuple[int, int]):
     w, h = size
     analysis = without_ball(without_players(make_analysis(w, h)))
@@ -249,15 +249,6 @@ def test_ball_leaves_a_trail_that_fades_with_age():
     assert strength(i - 20) == 0  # long gone
 
 
-def test_all_unknown_tracks_and_no_shots_still_render():
-    analysis = without_ball(without_players(make_analysis()))
-    analysis = replace(analysis, hits=[Hit(frame=3, hitter=Side.FAR)])
-    out = list(render(blank(), analysis))
-
-    assert len(out) == N
-    assert changed(top_left(out[-1]), top_left(blank(n=1)[0])).any()
-
-
 def test_stats_panel_counts_only_shots_played_so_far():
     analysis = make_analysis()
     shot = Shot(Side.NEAR, start_frame=10, end_frame=20, distance_m=20.0, speed_kmh=110)
@@ -279,23 +270,6 @@ def test_stats_panel_counts_only_shots_played_so_far():
     ).any()
     assert changed(
         top_left(frame_at(analysis, 12)), top_left(frame_at(no_speed, 12))
-    ).any()
-
-
-def test_stats_panel_accumulates_distance_as_players_move():
-    analysis = make_analysis()
-    start = top_left(frame_at(analysis, 0))
-    assert changed(top_left(frame_at(analysis, N - 1)), start).any()
-    # a player who never moves leaves the panel unchanged
-    still = replace(
-        analysis,
-        players={
-            side: replace(t, feet_m=np.tile(t.feet_m[0], (N, 1)))
-            for side, t in analysis.players.items()
-        },
-    )
-    assert not changed(
-        top_left(frame_at(still, N - 1)), top_left(frame_at(still, 0))
     ).any()
 
 

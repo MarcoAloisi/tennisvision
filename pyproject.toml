@@ -64,3 +64,9 @@ select = ["E4", "E7", "E9", "F", "I", "UP"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = ["--strict-markers"]
+
+[tool.mutmut]
+# Run with scripts/mutation.sh (mutmut needs Linux).
+source_paths = ["src/tennisvision"]
+# mutmut times out on CPU time, and a deadlocked mutant burns none: fail the test instead.
+pytest_add_cli_args = ["--timeout=30"]

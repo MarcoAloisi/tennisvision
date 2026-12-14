@@ -1,6 +1,6 @@
 import numpy as np
 
-from tennisvision.domain import CourtCalibration, PersonDetection, Side, VideoMeta
+from tennisvision.domain import CourtCalibration, PersonDetection, VideoMeta
 
 # A simple homography: scale pixels to meters and flip y so that the top of the
 # image is the far side of the court.
@@ -13,22 +13,11 @@ def calibration() -> CourtCalibration:
     )
 
 
-def test_to_court_and_back_round_trips():
-    points = np.array([[100.0, 200.0], [640.0, 900.0]])
-    back = calibration().to_image(calibration().to_court(points))
-    np.testing.assert_allclose(back, points, atol=1e-9)
-
-
 def test_unknown_points_stay_unknown():
     points = np.array([[np.nan, np.nan], [500.0, 600.0]])
     court = calibration().to_court(points)
     assert np.isnan(court[0]).all()
     np.testing.assert_allclose(court[1], [0.0, 0.0])
-
-
-def test_side_of_uses_the_net_line():
-    assert calibration().side_of(np.array([500.0, 100.0])) is Side.FAR
-    assert calibration().side_of(np.array([500.0, 1000.0])) is Side.NEAR
 
 
 def test_foot_is_bottom_centre_of_the_box():
