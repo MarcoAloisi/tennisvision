@@ -4,5 +4,8 @@
 !pyproject.toml
 !uv.lock
 !src/
+# The package metadata names them (readme, license-files), so the build reads them.
+!README.md
+!LICENSE
 **/__pycache__
 **/*.py[cod]
