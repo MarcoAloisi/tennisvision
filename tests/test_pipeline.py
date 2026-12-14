@@ -120,9 +120,9 @@ def ground_truth_detectors() -> Detectors:
     frame_index = itertools.count()
     ball_index = itertools.count()
 
-    def ball(_frame: np.ndarray) -> BallDetection | None:
+    def ball(_frame: np.ndarray) -> list[BallDetection]:
         center = ball_px(next(ball_index))
-        return None if np.isnan(center).any() else BallDetection(center, 0.8)
+        return [] if np.isnan(center).any() else [BallDetection(center, 0.8)]
 
     return Detectors(
         people=lambda _frame: people_at(next(frame_index)),

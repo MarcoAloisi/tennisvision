@@ -27,10 +27,11 @@ from tennisvision.detection import (
     COURT_WEIGHTS,
     PEOPLE_WEIGHTS,
     Detectors,
-    ball_from_result,
+    balls_from_result,
     detect,
     load_court_model,
     load_detectors,
+    moving_ball,
     people_from_result,
 )
 from tennisvision.domain import (
@@ -62,11 +63,18 @@ class VideoFailure(ValueError):
     pass
 
 
+def ball_at(index: int) -> np.ndarray:
+    return np.array([40.0 + (20 * index) % 1200, 300.0])
+
+
 def make_frames(count: int) -> Iterator[np.ndarray]:
-    """Frames whose first pixel holds their index, so fakes can tell them apart."""
+    """Frames whose first pixel holds their index, so fakes can tell them apart, with a
+    ball that moves across them."""
     for index in range(count):
         frame = np.zeros((H, W, 3), np.uint8)
         frame[0, 0] = index
+        x, y = ball_at(index).astype(int)
+        frame[y - 3 : y + 4, x - 3 : x + 4] = 255
         yield frame
 
 
@@ -93,11 +101,11 @@ def fake_detectors(
         box = np.array([index_of(frame), 0.0, index_of(frame) + 10.0, 20.0])
         return [PersonDetection(box_px=box, confidence=0.9, track_id=index_of(frame))]
 
-    def ball(frame: np.ndarray) -> BallDetection | None:
+    def ball(frame: np.ndarray) -> list[BallDetection]:
         calls.ball.append(index_of(frame))
         if index_of(frame) % 2:
-            return None
-        return BallDetection(center_px=np.array([index_of(frame), 5.0]), confidence=0.5)
+            return []
+        return [BallDetection(center_px=ball_at(index_of(frame)), confidence=0.5)]
 
     def court(frame: np.ndarray) -> np.ndarray:
         calls.court.append(index_of(frame))
@@ -144,7 +152,7 @@ def test_one_entry_per_frame_aligned_with_the_video(serve, fit_recorder):
         range(8)
     )
     assert [b is None for b in result.ball] == [False, True] * 4
-    assert result.ball[2].center_px[0] == 2
+    np.testing.assert_array_equal(result.ball[2].center_px, ball_at(2))
 
 
 def test_court_runs_only_on_the_first_frames(serve, fit_recorder):
@@ -374,7 +382,7 @@ def test_no_people():
     assert people_from_result(result_from_rows([], columns=6)) == []
 
 
-def test_ball_is_the_centre_of_the_most_confident_box():
+def test_ball_candidates_are_box_centres_most_confident_first():
     result = result_from_rows(
         [
             [0, 0, 10, 10, 0.3, 0],
@@ -384,14 +392,20 @@ def test_ball_is_the_centre_of_the_most_confident_box():
         columns=6,
     )
 
-    ball = ball_from_result(result)
+    balls = balls_from_result(result)
 
-    np.testing.assert_allclose(ball.center_px, [104, 206])
-    assert ball.confidence == pytest.approx(0.8)
+    np.testing.assert_allclose(balls[0].center_px, [104, 206])
+    assert [b.confidence for b in balls] == pytest.approx([0.8, 0.5, 0.3])
+    assert balls_from_result(result_from_rows([], columns=6)) == []
 
 
-def test_no_ball():
-    assert ball_from_result(result_from_rows([], columns=6)) is None
+def test_a_court_mark_that_scores_higher_loses_to_the_ball_that_moves():
+    greys = {i: frame[..., 0] for i, frame in enumerate(make_frames(5))}
+    mark = BallDetection(center_px=np.array([600.0, 500.0]), confidence=0.9)
+    ball = BallDetection(center_px=ball_at(2), confidence=0.3)
+
+    assert moving_ball([mark, ball], greys, 2) is ball
+    assert moving_ball([mark], greys, 2) is None
 
 
 # --- court keypoint model ------------------------------------------------------------
@@ -482,9 +496,9 @@ def test_loaded_detectors_run_on_a_frame(models_dir):
     for _ in range(2):
         detectors.reset_tracking()
         people = detectors.people(frame)
-        ball = detectors.ball(frame)
+        balls = detectors.ball(frame)
         assert all(isinstance(p, PersonDetection) for p in people)
-        assert ball is None or isinstance(ball, BallDetection)
+        assert all(isinstance(b, BallDetection) for b in balls)
         assert detectors.court(frame).shape == (14, 2)
 
 
@@ -525,7 +539,7 @@ def test_detect_reads_a_real_video_file(tmp_path, fit_recorder):
         calls.court.append(frame.shape)
         return TRUE_KEYPOINTS
 
-    detectors = Detectors(people=people, ball=lambda frame: None, court=court)
+    detectors = Detectors(people=people, ball=lambda frame: [], court=court)
 
     result = detect(path, detectors)
 

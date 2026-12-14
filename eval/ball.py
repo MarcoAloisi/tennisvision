@@ -17,7 +17,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from tennisvision.detection import BALL_MIN_CONFIDENCE
+from tennisvision.detection import BALL_MIN_CONFIDENCE, MOTION_GAP, grey, motion
 from tennisvision.video import iter_frames
 
 CLIPS = Path("data/clips/points")
@@ -123,25 +123,7 @@ assert match((10, 10), (13, 14), 5) == (1, 0, 0)  # 5 px away: inside
 assert match((10, 10), (20, 10), 5) == (0, 1, 1)
 
 
-GAP = 2  # three-frame difference against t-2 and t+2 (80 ms at 25 fps)
 Candidate = tuple[float, float, float, float]  # x, y, score, motion
-
-
-def motion(
-    gray: dict[int, np.ndarray], t: int, x: float, y: float, r: int = 8
-) -> float:
-    """How much the patch around (x, y) changed at t against BOTH neighbours. A moving
-    ball differs from both; a court mark differs from neither."""
-    a, b = (
-        (t - GAP, t + GAP)
-        if t - GAP in gray and t + GAP in gray
-        else ((t + GAP, t + 2 * GAP) if t - GAP not in gray else (t - GAP, t - 2 * GAP))
-    )
-    h, w = gray[t].shape
-    x0, x1 = max(int(x) - r, 0), min(int(x) + r + 1, w)
-    y0, y1 = max(int(y) - r, 0), min(int(y) + r + 1, h)
-    c, pa, pb = (gray[i][y0:y1, x0:x1].astype(np.int16) for i in (t, a, b))
-    return float(np.max(np.minimum(np.abs(c - pa), np.abs(c - pb))))
 
 
 def yolo_candidates(weights: Path, labels: dict[tuple[str, int], Label]) -> dict:
@@ -152,20 +134,20 @@ def yolo_candidates(weights: Path, labels: dict[tuple[str, int], Label]) -> dict
     out: dict[tuple[str, int], list[Candidate]] = {}
     for clip_name in sorted({c for c, _ in labels}):
         wanted = {i for c, i in labels if c == clip_name}
-        near = {i + d for i in wanted for d in range(-2 * GAP, 2 * GAP + 1)}
+        near = {
+            i + d for i in wanted for d in range(-2 * MOTION_GAP, 2 * MOTION_GAP + 1)
+        }
         gray, color = {}, {}
         for i, frame in enumerate(iter_frames(CLIPS / clip_name)):
             if i in near:
-                gray[i] = cv2.GaussianBlur(
-                    cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), (3, 3), 0
-                )
+                gray[i] = grey(frame)
             if i in wanted:
                 color[i] = frame
         for t, frame in color.items():
             [result] = model.predict(frame, conf=0.01, verbose=False)
             boxes = result.boxes.cpu().numpy()
             out[(clip_name, t)] = [
-                (cx, cy, float(conf), motion(gray, t, cx, cy))
+                (cx, cy, float(conf), motion(gray, t, (cx, cy)))
                 for (cx, cy), conf in zip(boxes.xywh[:, :2].tolist(), boxes.conf)
             ]
     return out

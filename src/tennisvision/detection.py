@@ -45,7 +45,13 @@ PERSON_CLASS = 0  # "person" in COCO, which yolo11x was trained on
 # ultralytics changed its default tracker between releases (the 8.4 default uses ReID
 # features and a stricter new-track threshold); v1's tracks came from BoT-SORT.
 PEOPLE_TRACKER = "botsort.yaml"
-BALL_MIN_CONFIDENCE = 0.15  # v1 value: the ball is a few pixels wide and scores low
+# Ball candidates must also move. The single-frame ball model fires on court marks and
+# specks on the court that score like a ball but stay put; a ball differs from the frames
+# MOTION_GAP before and after it. Both thresholds were chosen together on half of the
+# evaluation clips and measured on the other half (eval/ball.py): F1 0.81 -> 0.92.
+BALL_MIN_CONFIDENCE = 0.12
+BALL_MIN_MOTION = 25  # grey levels, max over the patch around the candidate
+MOTION_GAP = 2  # frames: 80 ms at 25 fps
 
 COURT_MODEL_SIZE = 224  # input side the keypoint model was trained at
 # The camera is static within a point, so the court is found once, from the median of
@@ -56,7 +62,9 @@ COURT_CALIBRATION_FRAMES = 5
 MIN_DECODED_FRACTION = 0.9
 
 PeopleDetector = Callable[[Frame], list[PersonDetection]]
-BallDetector = Callable[[Frame], BallDetection | None]
+BallDetector = Callable[
+    [Frame], list[BallDetection]
+]  # candidates, most confident first
 CourtDetector = Callable[[Frame], FloatArray]  # (14, 2) pixels, court.KEYPOINTS_M order
 
 
@@ -90,15 +98,55 @@ def people_from_result(result: Results) -> list[PersonDetection]:
     ]
 
 
-def ball_from_result(result: Results) -> BallDetection | None:
+def balls_from_result(result: Results) -> list[BallDetection]:
     boxes = result.boxes.cpu().numpy()
-    if len(boxes) == 0:
-        return None
-    best = int(boxes.conf.argmax())
-    x1, y1, x2, y2 = boxes.xyxy[best]
-    return BallDetection(
-        center_px=np.array([(x1 + x2) / 2, (y1 + y2) / 2], dtype=np.float64),
-        confidence=float(boxes.conf[best]),
+    order = np.argsort(-boxes.conf, kind="stable")
+    return [
+        BallDetection(
+            center_px=np.array([(x1 + x2) / 2, (y1 + y2) / 2], dtype=np.float64),
+            confidence=float(conf),
+        )
+        for (x1, y1, x2, y2), conf in zip(
+            boxes.xyxy[order], boxes.conf[order], strict=True
+        )
+    ]
+
+
+def grey(frame: Frame) -> np.ndarray:
+    # The blur keeps compression noise from counting as motion.
+    return cv2.GaussianBlur(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), (3, 3), 0)
+
+
+def motion(
+    greys: dict[int, np.ndarray], t: int, center_px: FloatArray, radius: int = 8
+) -> float:
+    """How much the patch around `center_px` changed at frame t against BOTH frames
+    MOTION_GAP away: before and after, or both after at the start of the video and both
+    before at its end. A moving ball differs from both; a court mark from neither."""
+    g = MOTION_GAP
+    if t - g in greys and t + g in greys:
+        a, b = t - g, t + g
+    elif t - g not in greys:
+        a, b = t + g, t + 2 * g
+    else:
+        a, b = t - g, t - 2 * g
+    if a not in greys or b not in greys:
+        return np.inf  # a video too short to tell: keep the candidate
+    height, width = greys[t].shape
+    x, y = int(center_px[0]), int(center_px[1])
+    rows = slice(max(y - radius, 0), min(y + radius + 1, height))
+    cols = slice(max(x - radius, 0), min(x + radius + 1, width))
+    now, before, after = (greys[i][rows, cols].astype(np.int16) for i in (t, a, b))
+    return float(np.max(np.minimum(np.abs(now - before), np.abs(now - after))))
+
+
+def moving_ball(
+    candidates: list[BallDetection], greys: dict[int, np.ndarray], t: int
+) -> BallDetection | None:
+    """The most confident candidate that moves."""
+    return next(
+        (c for c in candidates if motion(greys, t, c.center_px) >= BALL_MIN_MOTION),
+        None,
     )
 
 
@@ -153,10 +201,10 @@ def load_detectors(models_dir: Path) -> Detectors:
         )
         return people_from_result(result)
 
-    def ball(frame: Frame) -> BallDetection | None:
+    def ball(frame: Frame) -> list[BallDetection]:
         # predict, not track: a tracker adds nothing for one tiny fast object.
         [result] = ball_model.predict(frame, conf=BALL_MIN_CONFIDENCE, verbose=False)
-        return ball_from_result(result)
+        return balls_from_result(result)
 
     def reset_tracking() -> None:
         # The next track() call builds a fresh predictor and fresh trackers.
@@ -194,15 +242,27 @@ def detect(video_path: Path, detectors: Detectors) -> Detections:
     ball: list[BallDetection | None] = []
     court_samples: list[FloatArray] = []
     calibration: CourtCalibration | None = None
+    # The ball of frame t is chosen once the frames motion() compares it with are read,
+    # so candidates wait a few frames; only a sliding window of grey frames is kept.
+    greys: dict[int, np.ndarray] = {}
+    candidates: dict[int, list[BallDetection]] = {}
+    g = MOTION_GAP
 
-    for frame in iter_frames(video_path):
+    for i, frame in enumerate(iter_frames(video_path)):
         if calibration is None:
             court_samples.append(detectors.court(frame))
             if len(court_samples) == COURT_CALIBRATION_FRAMES:
                 # Fail now, not after minutes of player detection on a video with no court.
                 calibration = _calibrate(court_samples, image_size)
         people.append(detectors.people(frame))
-        ball.append(detectors.ball(frame))
+        greys[i] = grey(frame)
+        candidates[i] = detectors.ball(frame)
+        ball.append(None)
+        for t in [t for t in candidates if i >= t + 2 * g or (t >= g and i >= t + g)]:
+            ball[t] = moving_ball(candidates.pop(t), greys, t)
+        greys.pop(i - 3 * g, None)
+    for t, waiting in candidates.items():  # the last frames: compared with earlier ones
+        ball[t] = moving_ball(waiting, greys, t)
 
     if not people:
         raise ValueError(f"no frames could be read from {video_path}")
