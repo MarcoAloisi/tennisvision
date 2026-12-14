@@ -81,9 +81,6 @@ select = ["E4", "E7", "E9", "F", "I", "UP", "B", "C4", "SIM", "PT", "NPY", "RUF"
 [tool.ruff.lint.per-file-ignores]
 # Package __init__ files re-export their public names.
 "__init__.py" = ["F401"]
-# Pre-existing bug in the 2024 notebook: KeypointDataset.__getitem__ reads `items["kps"]`
-# but the variable is `item`. Phase 3 replaces the court model and this notebook.
-"training/tcourt_training.ipynb" = ["F821"]
 
 [tool.pytest]
 testpaths = ["tests"]
@@ -92,7 +89,8 @@ addopts = ["-ra"]
 strict = true
 
 [tool.ty.src]
-include = ["src", "tests", "eval"]
+# training/ runs on Colab with packages not installed here; court.py is checked anyway.
+include = ["src", "tests", "eval", "training/court.py"]
 
 [tool.coverage.run]
 branch = true

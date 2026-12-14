@@ -162,7 +162,7 @@ def load_court_model(weights: Path) -> CourtDetector:
     model.load_state_dict(torch.load(weights, map_location="cpu", weights_only=True))
     model.eval()
 
-    # The same transforms as training (app/training/tcourt_training.ipynb).
+    # The same transforms as training (training/court.py).
     preprocess = transforms.Compose(
         [
             transforms.ToPILImage(),
