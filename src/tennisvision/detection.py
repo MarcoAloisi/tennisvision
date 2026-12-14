@@ -27,7 +27,7 @@ from tennisvision.domain import (
     FloatArray,
     PersonDetection,
 )
-from tennisvision.video import iter_frames, read_meta
+from tennisvision.video import VideoError, iter_frames, read_meta
 
 logger = logging.getLogger(__name__)
 
@@ -87,6 +87,7 @@ class Detectors:
 
 
 def people_from_result(result: Results) -> list[PersonDetection]:
+    """Person boxes from one ultralytics tracking result, with their track ids."""
     if result.boxes is None or len(result.boxes) == 0:
         return []
     boxes = result.boxes.cpu().numpy()
@@ -103,6 +104,7 @@ def people_from_result(result: Results) -> list[PersonDetection]:
 
 
 def balls_from_result(result: Results) -> list[BallDetection]:
+    """Ball candidates from one ultralytics result, most confident first."""
     if result.boxes is None:
         return []
     boxes = result.boxes.cpu().numpy()
@@ -200,6 +202,7 @@ def snapped(court: CourtDetector) -> CourtDetector:
 
 
 def load_detectors(models_dir: Path) -> Detectors:
+    """The three models from models_dir; FileNotFoundError names any weights missing."""
     names = (PEOPLE_WEIGHTS, BALL_WEIGHTS, COURT_WEIGHTS)
     missing = [name for name in names if not (models_dir / name).is_file()]
     if missing:
@@ -287,7 +290,7 @@ def detect(video_path: Path, detectors: Detectors) -> Detections:
         ball[t] = moving_ball(waiting, greys, t)
 
     if not people:
-        raise ValueError(f"no frames could be read from {video_path}")
+        raise VideoError(f"no frames could be read from {video_path}")
     if calibration is None:  # the video is shorter than COURT_CALIBRATION_FRAMES
         calibration = _calibrate(court_samples, image_size)
 

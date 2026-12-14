@@ -4,7 +4,6 @@ import pytest
 
 from tennisvision.calibration import CalibrationError, fit_calibration
 from tennisvision.court import KEYPOINTS_M
-from tennisvision.domain import Side
 
 # Ground truth: a broadcast-like camera behind the near baseline, 1280x720 frame.
 # The court's four doubles corners (far left, far right, near right, near left) are
@@ -202,16 +201,6 @@ def test_a_degenerate_image_size_is_a_caller_bug(size):
         fit_calibration(TRUE_KEYPOINTS_PX, size)
 
     assert not isinstance(raised.value, CalibrationError)
-
-
-def test_side_of_follows_the_net():
-    calibration = fit_calibration(noisy(seed=3), IMAGE_SIZE)
-
-    far_feet = to_pixels([[0.0, 0.5], [-4.0, 9.0], [4.0, 3.0]])
-    near_feet = to_pixels([[0.0, -0.5], [4.0, -9.0], [-4.0, -3.0]])
-
-    assert all(calibration.side_of(foot) is Side.FAR for foot in far_feet)
-    assert all(calibration.side_of(foot) is Side.NEAR for foot in near_feet)
 
 
 def test_wrong_shape_is_a_caller_bug_not_a_calibration_failure():

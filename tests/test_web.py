@@ -4,7 +4,6 @@ The fakes replace the tennisvision.detection and tennisvision.pipeline modules, 
 these tests need no weights, no torch and no real video.
 """
 
-import dataclasses
 import logging
 import sys
 import threading
@@ -14,6 +13,7 @@ import types
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
 from tennisvision.calibration import CalibrationError
 from tennisvision.domain import (
@@ -27,6 +27,7 @@ from tennisvision.domain import (
     Side,
     VideoMeta,
 )
+from tennisvision.video import VideoError
 from tennisvision.web.api import create_app
 from tennisvision.web.config import Settings
 
@@ -120,7 +121,7 @@ def settings(tmp_path):
     return Settings(
         data_dir=tmp_path / "data",
         models_dir=tmp_path / "models",
-        max_upload_bytes=16 * 1024,
+        max_upload_mb=1,
     )
 
 
@@ -305,7 +306,7 @@ def test_detectors_are_loaded_once_from_the_configured_dir(client, settings, pip
 def test_pipeline_error_fails_the_job_and_is_logged_with_its_traceback(
     client, pipeline, caplog
 ):
-    pipeline.run_error = ValueError("court not found in the video")
+    pipeline.run_error = VideoError("cannot decode point.mp4 as video")
 
     with caplog.at_level(logging.ERROR):
         job = finished(client, upload(client).json()["id"])
@@ -313,7 +314,7 @@ def test_pipeline_error_fails_the_job_and_is_logged_with_its_traceback(
     assert job["status"] == "failed"
     assert job["error"] == "No se pudo leer el vídeo."
     [record] = [r for r in caplog.records if r.levelno == logging.ERROR]
-    assert record.exc_info[0] is ValueError
+    assert record.exc_info[0] is VideoError
 
 
 @pytest.mark.parametrize(
@@ -332,8 +333,14 @@ def test_pipeline_error_fails_the_job_and_is_logged_with_its_traceback(
         ),
         (
             "run_error",
-            ValueError("cannot decode {path}/point.mp4 as video"),
+            VideoError("cannot decode {path}/point.mp4 as video"),
             "No se pudo leer el vídeo.",
+        ),
+        (
+            # A bug, not a bad upload: the user must not be told their video is broken.
+            "run_error",
+            ValueError("operands could not be broadcast together at {path}"),
+            "Error interno al analizar el vídeo.",
         ),
         (
             "run_error",
@@ -364,7 +371,7 @@ def test_failures_are_reported_in_spanish_without_leaking_paths(
 @pytest.mark.parametrize(
     ("where", "error"),
     [
-        ("run_error", ValueError("unreadable")),
+        ("run_error", VideoError("unreadable")),
         ("weights_error", FileNotFoundError("ball.pt")),
     ],
 )
@@ -390,7 +397,7 @@ def test_uploads_are_refused_with_429_when_the_active_jobs_cap_is_reached(
     settings, pipeline
 ):
     pipeline.gate = threading.Event()
-    capped = dataclasses.replace(settings, max_active_jobs=2)
+    capped = settings.model_copy(update={"max_active_jobs": 2})
     with TestClient(create_app(capped)) as client:
         first = upload(client).json()["id"]
         wait_for(client, first, {"running"})
@@ -421,7 +428,7 @@ def test_concurrent_uploads_cannot_both_pass_the_cap(settings, pipeline, monkeyp
         return real_copy(*args, **kwargs)
 
     monkeypatch.setattr(api.shutil, "copyfileobj", slow_copy)
-    capped = dataclasses.replace(settings, max_active_jobs=1)
+    capped = settings.model_copy(update={"max_active_jobs": 1})
     with TestClient(create_app(capped)) as client:
         first = {}
         thread = threading.Thread(target=lambda: first.update(r=upload(client)))
@@ -437,8 +444,8 @@ def test_concurrent_uploads_cannot_both_pass_the_cap(settings, pipeline, monkeyp
 
 
 def test_failed_jobs_do_not_count_towards_the_cap(settings, pipeline):
-    pipeline.run_error = ValueError("unreadable")
-    capped = dataclasses.replace(settings, max_active_jobs=1)
+    pipeline.run_error = VideoError("unreadable")
+    capped = settings.model_copy(update={"max_active_jobs": 1})
     with TestClient(create_app(capped)) as client:
         for _ in range(2):
             response = upload(client)
@@ -463,12 +470,35 @@ def test_settings_come_from_the_environment(monkeypatch, tmp_path):
     monkeypatch.setenv("TENNISVISION_MAX_UPLOAD_MB", "7")
     monkeypatch.setenv("TENNISVISION_MAX_ACTIVE_JOBS", "5")
 
-    settings = Settings.from_env()
+    settings = Settings()
 
     assert settings.data_dir == tmp_path / "d"
     assert settings.models_dir == tmp_path / "m"
     assert settings.max_upload_bytes == 7 * 1024 * 1024
     assert settings.max_active_jobs == 5
+
+
+@pytest.mark.parametrize("value", ["0", "-5", "abc"])
+def test_a_bad_setting_stops_the_app_at_startup(monkeypatch, value):
+    monkeypatch.setenv("TENNISVISION_MAX_UPLOAD_MB", value)
+
+    with pytest.raises(ValidationError, match="max_upload_mb"):
+        Settings()
+
+
+def test_only_the_newest_finished_jobs_and_their_files_are_kept(settings, pipeline):
+    kept = settings.model_copy(update={"max_finished_jobs": 2})
+    with TestClient(create_app(kept)) as client:
+        ids = []
+        for _ in range(3):
+            ids.append(upload(client).json()["id"])
+            finished(client, ids[-1])
+
+        assert client.get(f"/api/jobs/{ids[0]}").status_code == 404
+        assert not (kept.data_dir / "jobs" / ids[0]).exists()
+        for job_id in ids[1:]:
+            assert client.get(f"/api/jobs/{job_id}").json()["status"] == "done"
+            assert (kept.data_dir / "jobs" / job_id).exists()
 
 
 def test_settings_defaults(monkeypatch):
@@ -480,7 +510,7 @@ def test_settings_defaults(monkeypatch):
     ):
         monkeypatch.delenv(name, raising=False)
 
-    settings = Settings.from_env()
+    settings = Settings()
 
     assert settings.data_dir.name == "data"
     assert settings.models_dir.name == "models"

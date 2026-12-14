@@ -14,6 +14,7 @@ import cv2
 import numpy as np
 import pytest
 
+from tennisvision import __main__ as cli
 from tennisvision import court
 from tennisvision.detection import Detectors
 from tennisvision.domain import BallDetection, PersonDetection, Side
@@ -160,3 +161,30 @@ def test_synthetic_point_end_to_end(point_video: Path, tmp_path: Path):
 
     assert analysis.stats[Side.NEAR].distance_m == pytest.approx(4.0, abs=0.5)
     assert analysis.stats[Side.FAR].distance_m < 0.5
+
+
+def test_command_line_writes_the_video_and_prints_the_stats(
+    point_video: Path, tmp_path: Path, monkeypatch, capsys
+):
+    monkeypatch.setattr(cli, "load_detectors", lambda models: ground_truth_detectors())
+
+    cli.main([str(point_video), "-o", str(tmp_path / "out")])
+
+    out = capsys.readouterr().out
+    written = Path(out.splitlines()[0].removeprefix("Annotated video: "))
+    assert written.stem == "out"
+    assert written.exists()
+    assert "near" in out
+    assert "far" in out
+
+
+def test_command_line_reports_a_missing_video_without_a_traceback(
+    tmp_path: Path, monkeypatch, capsys
+):
+    monkeypatch.setattr(cli, "load_detectors", lambda models: ground_truth_detectors())
+
+    with pytest.raises(SystemExit) as exited:
+        cli.main([str(tmp_path / "missing.mp4")])
+
+    assert exited.value.code == 1
+    assert "video not found" in capsys.readouterr().err

@@ -23,7 +23,12 @@ from tennisvision.domain import VideoMeta
 _BROWSER_CODECS = (("VP90", ".webm"), ("avc1", ".mp4"))
 
 
+class VideoError(ValueError):
+    """The file exists but is not a video this OpenCV build can read."""
+
+
 def read_meta(path: Path) -> VideoMeta:
+    """Frame rate, size and frame count. Raises VideoError if OpenCV cannot read it."""
     cap = _open(path)
     try:
         fps = cap.get(cv2.CAP_PROP_FPS)
@@ -36,9 +41,9 @@ def read_meta(path: Path) -> VideoMeta:
     finally:
         cap.release()
     if not math.isfinite(fps) or fps <= 0:
-        raise ValueError(f"{path} does not report a frame rate")
+        raise VideoError(f"{path} does not report a frame rate")
     if width <= 0 or height <= 0 or count <= 0:
-        raise ValueError(f"{path} has no decodable video frames")
+        raise VideoError(f"{path} has no decodable video frames")
     return VideoMeta(fps=fps, width=width, height=height, frame_count=count)
 
 
@@ -88,7 +93,7 @@ def _open(path: Path) -> cv2.VideoCapture:
     cap = cv2.VideoCapture(str(path))
     if not cap.isOpened():
         cap.release()
-        raise ValueError(f"cannot decode {path} as video")
+        raise VideoError(f"cannot decode {path} as video")
     return cap
 
 

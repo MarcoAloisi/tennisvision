@@ -85,11 +85,6 @@ class CourtCalibration:
         """Map (N, 2) court points in meters to image pixels. NaN rows stay NaN."""
         return _transform(points_m, np.linalg.inv(self.image_to_court))
 
-    def side_of(self, point_px: FloatArray) -> Side:
-        """Court half of a ground point given in image pixels."""
-        y_m = self.to_court(np.asarray(point_px, dtype=float).reshape(1, 2))[0, 1]
-        return Side.FAR if y_m > 0 else Side.NEAR
-
 
 def _transform(points: FloatArray, homography: FloatArray) -> FloatArray:
     points = np.asarray(points, dtype=float).reshape(-1, 2)
