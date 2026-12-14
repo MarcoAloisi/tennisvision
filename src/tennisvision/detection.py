@@ -32,9 +32,12 @@ logger = logging.getLogger(__name__)
 
 Frame = np.ndarray  # BGR, as OpenCV reads it
 
-# File names of the v1 weights; load_detectors looks for exactly these.
+# File names load_detectors looks for. People and court are the v1 weights. The ball is
+# YOLO26x retrained at 1280 px (training/colab/train.ipynb, job ball_v2_1280): the v1
+# recipe at 640 px left 43% of the balls without a stride-8 anchor and never learnt, and
+# the motion thresholds below were tuned with this model.
 PEOPLE_WEIGHTS = "yolo11x.pt"
-BALL_WEIGHTS = "yolo11v2_best.pt"
+BALL_WEIGHTS = "ball_v2_1280.pt"
 COURT_WEIGHTS = "keypoints_model_v5.pth"
 
 PERSON_CLASS = 0  # "person" in COCO, which yolo11x was trained on
