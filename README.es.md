@@ -154,6 +154,7 @@ La mejora del filtro, comparada por pares en los mismos puntos, es de +0,11 de F
 
 ## Agradecimientos
 
+- La versión de 2024 partió del tutorial [tennis_analysis](https://github.com/abdullahtarek/tennis_analysis) de Abdullah Tarek (YOLO para jugadores y pelota, keypoints de la pista con ResNet50, mini-pista). Todo lo que hay en `src/` se ha reescrito desde entonces.
 - [Ultralytics](https://github.com/ultralytics/ultralytics) YOLO y su tracker BoT-SORT.
 - El dataset [tennis ball detection](https://universe.roboflow.com/viren-dhanwani/tennis-ball-detection) de Viren Dhanwani (CC BY 4.0).
 - [TennisCourtDetector](https://github.com/yastrebksv/TennisCourtDetector) de yastrebksv, con cuyo dataset se entrena el modelo de la pista.

@@ -154,6 +154,7 @@ The filter's gain, paired on the same points, is +0.11 F1 [+0.07, +0.17]. It is 
 
 ## Acknowledgements
 
+- The 2024 version started from Abdullah Tarek's [tennis_analysis](https://github.com/abdullahtarek/tennis_analysis) tutorial (YOLO players and ball, ResNet50 court keypoints, mini-court). Everything in `src/` has since been rewritten.
 - [Ultralytics](https://github.com/ultralytics/ultralytics) YOLO and its BoT-SORT tracker.
 - [tennis ball detection](https://universe.roboflow.com/viren-dhanwani/tennis-ball-detection) dataset by Viren Dhanwani (CC BY 4.0).
 - [TennisCourtDetector](https://github.com/yastrebksv/TennisCourtDetector) by yastrebksv, whose dataset the court model is trained on.
