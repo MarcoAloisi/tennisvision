@@ -17,6 +17,7 @@ Empezó como mi proyecto final de Deep Learning (2024) y lo estoy modernizando p
 |---|---|---|
 | Tests | ninguno | 166, 98 % de cobertura de líneas y ramas, mutation testing |
 | CI | ninguna | lint, tipos (ty), tests, build de Docker y health check |
+| Detector de la pelota, mAP50 en las imágenes de test del dataset | 0,00 (receta de 2024 reentrenada: YOLO11x a 640 px no aprende) | 0,90 |
 | Detección de la pelota, F1 en retransmisión | sin medir | 0,92 [0,87–0,95] con el filtro de movimiento |
 | Calibración de la pista, error sobre el suelo | 0,35 m (modelo de 2024, medido ahora) | **0,02 m**, el límite de la lente |
 | Dependencias | `requirements.txt` | lockfile de uv, imágenes base fijadas por digest |
@@ -134,6 +135,8 @@ Medida en 22 puntos de una retransmisión real (semifinal del Open de Australia 
 
 La mejora del filtro, comparada por pares en los mismos puntos, es de +0,11 de F1 [+0,07, +0,17]. Todo es un solo partido con una sola cámara.
 
+En el split de test del propio dataset (50 imágenes, nunca usadas para entrenar ni para elegir la época), el modelo publicado saca un mAP50 de 0,90 y un mAP50-95 de 0,50. La receta de 2024, YOLO11x a 640 px, saca 0,00 en las mismas imágenes: la mayoría de las pelotas son más pequeñas que su stride mínimo, así que nunca aprende. Los detalles están en la [model card](https://huggingface.co/marcoaloisi/tennisvision-ball).
+
 **Pista** (`eval/court.py`, 3.578 keypoints en 256 frames). El error está medido sobre el suelo, en metros. Entre corchetes, el intervalo de confianza del 95 % de la mediana, remuestreando puntos enteros.
 
 | | Error del keypoint | Suelo, inicio del punto (máx.) | Suelo, keypoint fuera del ajuste (máx.) | Suelo, resto del punto (p95) |
@@ -144,7 +147,16 @@ La mejora del filtro, comparada por pares en los mismos puntos, es de +0,11 de F
 - **Keypoint fuera del ajuste:** la calibración se ajusta con 13 keypoints y se mide en el que falta. Una homografía con 14 puntos se dobla hacia cada uno de ellos; el punto que no vio dice cómo mapea el resto de la pista.
 - **El límite de la lente es 0,02 m:** es el error de la mejor homografía posible sobre las etiquetas.
 - **El resto del punto:** el error que queda viene de la cámara, que se mueve en 8 de los 22 puntos mientras la calibración se hace solo al principio.
-- **Cómo se hicieron las etiquetas:** con el mismo ajuste a las líneas, partiendo de 4 esquinas marcadas a mano. Por eso la fila "+ ajuste a las líneas" mide sobre todo coherencia con ese método (reproduce las etiquetas a 0,09 px). Que las etiquetas estén donde se cruzan de verdad las líneas lo comprobó una revisión a ciegas de 30 recortes: mediana de 1,0 px. Para una medida del todo independiente, `eval/court.py clicks` genera una página para marcar a mano los 14 keypoints del primer frame de cada punto, y `score --truth` mide contra esas etiquetas.
+- **Cómo se hicieron las etiquetas:** con el mismo ajuste a las líneas, partiendo de 4 esquinas marcadas a mano, así que la fila "+ ajuste a las líneas" mide en parte coherencia con ese método. La tabla de abajo lo comprueba con etiquetas hechas sin él.
+
+**Pista, contra etiquetas independientes** (primer frame de cada punto, 305 keypoints). Dos pasadas de IA (Claude Sonnet y Opus) marcaron cada cruce a ojo sobre recortes ampliados, sin ver las etiquetas de arriba. En 282 coincidieron a menos de 2 px, un umbral fijado de antemano, y la etiqueta es su media. Las otras 23 se marcaron a mano y 1 estaba tapada por un jugador. En esas 23, los clics a mano quedan a 0,54 px de las etiquetas del ajuste (mediana).
+
+| | Error del keypoint | Suelo, inicio del punto (máx.) | Suelo, keypoint fuera del ajuste (máx.) |
+|---|---|---|---|
+| Modelo de 2024 | 7,3 px | 0,38 m [0,32–0,39] (0,82) | 0,38 m (0,82) |
+| Modelo + ajuste a las líneas | 0,6 px | **0,02 m** [0,02–0,03] (0,11) | 0,04 m [0,03–0,04] (0,12) |
+
+Para repetirlo con tus clips: `eval/court.py clicks` genera la página de etiquetado y `score --truth` mide contra su CSV.
 
 ## Limitaciones conocidas
 
