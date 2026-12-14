@@ -54,6 +54,7 @@ jobs:
       - run: docker build -t tennisvision .
       - run: docker run --rm tennisvision python -c "import lap, tennisvision.pipeline, tennisvision.web"
       - run: docker run -d --name web -p 8000:8000 tennisvision
-      - run: curl --retry 20 --retry-all-errors --retry-delay 2 -fsS -o /dev/null http://localhost:8000/
+      - run: curl --retry 20 --retry-all-errors --retry-delay 2 -fsS http://localhost:8000/healthz
+      - run: curl -fsS -o /dev/null http://localhost:8000/
       - if: always()
         run: docker rm -f web

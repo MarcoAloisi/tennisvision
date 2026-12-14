@@ -247,6 +247,12 @@ def test_client_filename_does_not_choose_where_the_upload_is_stored(
     assert not (tmp_path.parent / "escape.mp4").exists()
 
 
+def test_health_check_answers_ok(client):
+    response = client.get("/healthz")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
+
+
 def test_unknown_job_is_404(client):
     assert client.get("/api/jobs/does-not-exist").status_code == 404
     assert client.get("/api/jobs/does-not-exist/video").status_code == 404
