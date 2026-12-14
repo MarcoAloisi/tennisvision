@@ -42,12 +42,13 @@ models/
 ```
 
 - `yolo11x.pt` y `keypoints_model_v5.pth`: [carpeta de 2024](https://drive.google.com/drive/folders/1kXu_O8Yg2R90vxw_ddSkUSCTt5j_bmA6?usp=sharing).
-- `ball_v2_1280.pt`: repo de Hugging Face `marcoaloisi/tennisvision` (privado por ahora).
+- `ball_v2_1280.pt`: [marcoaloisi/tennisvision-ball](https://huggingface.co/marcoaloisi/tennisvision-ball) en Hugging Face, público, con su model card (datos, métricas y limitaciones).
 
   ```bash
-  hf download marcoaloisi/tennisvision ball_v2_1280/best.pt --local-dir models
-  mv models/ball_v2_1280/best.pt models/ball_v2_1280.pt
+  hf download marcoaloisi/tennisvision-ball ball_v2_1280.pt --local-dir models
   ```
+
+  Licencia AGPL-3.0. Está entrenado con [tennis ball detection](https://universe.roboflow.com/viren-dhanwani/tennis-ball-detection) de Viren Dhanwani (CC BY 4.0).
 
 Los notebooks de entrenamiento están en `training/`.
 
