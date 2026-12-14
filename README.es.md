@@ -17,6 +17,7 @@ Empezó como mi proyecto final de Deep Learning (2024) y lo estoy modernizando p
 |---|---|---|
 | Tests | ninguno | 166, 98 % de cobertura de líneas y ramas, mutation testing |
 | CI | ninguna | lint, tipos (ty), tests, build de Docker y health check |
+| Detector de la pelota, mAP50 en las imágenes de test del dataset | 0,00 (receta de 2024 reentrenada: YOLO11x a 640 px no aprende) | 0,90 |
 | Detección de la pelota, F1 en retransmisión | sin medir | 0,92 [0,87–0,95] con el filtro de movimiento |
 | Calibración de la pista, error sobre el suelo | 0,35 m (modelo de 2024, medido ahora) | **0,02 m**, el límite de la lente |
 | Dependencias | `requirements.txt` | lockfile de uv, imágenes base fijadas por digest |
@@ -133,6 +134,8 @@ Medida en 22 puntos de una retransmisión real (semifinal del Open de Australia 
 | Modelo + filtro de movimiento | 0,94 | 0,90 | **0,92** [0,87–0,95] |
 
 La mejora del filtro, comparada por pares en los mismos puntos, es de +0,11 de F1 [+0,07, +0,17]. Todo es un solo partido con una sola cámara.
+
+En el split de test del propio dataset (50 imágenes, nunca usadas para entrenar ni para elegir la época), el modelo publicado saca un mAP50 de 0,90 y un mAP50-95 de 0,50. La receta de 2024, YOLO11x a 640 px, saca 0,00 en las mismas imágenes: la mayoría de las pelotas son más pequeñas que su stride mínimo, así que nunca aprende. Los detalles están en la [model card](https://huggingface.co/marcoaloisi/tennisvision-ball).
 
 **Pista** (`eval/court.py`, 3.578 keypoints en 256 frames). El error está medido sobre el suelo, en metros. Entre corchetes, el intervalo de confianza del 95 % de la mediana, remuestreando puntos enteros.
 

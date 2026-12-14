@@ -17,6 +17,7 @@ It started as my Deep Learning final project in 2024 and I am modernising it in 
 |---|---|---|
 | Tests | none | 166, 98 % line and branch coverage, mutation testing |
 | CI | none | lint, type check (ty), tests, Docker build and health check |
+| Ball detector, mAP50 on the dataset's held-out test images | 0.00 (2024 recipe, retrained: YOLO11x at 640 px never learns) | 0.90 |
 | Ball detection, F1 on broadcast clips | not measured | 0.92 [0.87–0.95] with the motion filter |
 | Court calibration, ground error | 0.35 m (2024 model, measured now) | **0.02 m**, the lens limit |
 | Dependencies | `requirements.txt` | uv lockfile, base images pinned by digest |
@@ -133,6 +134,8 @@ Measured on 22 points of a real broadcast (an Australian Open 2026 semi-final) w
 | Model + motion filter | 0.94 | 0.90 | **0.92** [0.87–0.95] |
 
 The filter's gain, paired on the same points, is +0.11 F1 [+0.07, +0.17]. It is all one match from one camera.
+
+On the ball dataset's own test split (50 images, never used for training or for choosing the epoch), the published model scores mAP50 0.90 and mAP50-95 0.50. The 2024 recipe, YOLO11x at 640 px, scores 0.00 on the same images: most balls are smaller than its smallest stride, so it never learns. Details are on the [model card](https://huggingface.co/marcoaloisi/tennisvision-ball).
 
 **Court** (`eval/court.py`, 3,578 keypoints in 256 frames). Errors are measured on the ground, in metres.
 
