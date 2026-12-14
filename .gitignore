@@ -17,5 +17,5 @@ models/
 data/
 runs/
 
-# Training datasets and benchmark runs (training/)
-datasets/
+# Mutation testing output (scripts/mutation.sh)
+.mutation/

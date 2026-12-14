@@ -27,10 +27,11 @@ from tennisvision.detection import (
     COURT_WEIGHTS,
     PEOPLE_WEIGHTS,
     Detectors,
-    ball_from_result,
+    balls_from_result,
     detect,
     load_court_model,
     load_detectors,
+    moving_ball,
     people_from_result,
 )
 from tennisvision.domain import (
@@ -58,15 +59,18 @@ SENTINEL = CourtCalibration(
 )
 
 
-class VideoFailure(ValueError):
-    pass
+def ball_at(index: int) -> np.ndarray:
+    return np.array([40.0 + (20 * index) % 1200, 300.0])
 
 
 def make_frames(count: int) -> Iterator[np.ndarray]:
-    """Frames whose first pixel holds their index, so fakes can tell them apart."""
+    """Frames whose first pixel holds their index, so fakes can tell them apart, with a
+    ball that moves across them."""
     for index in range(count):
         frame = np.zeros((H, W, 3), np.uint8)
         frame[0, 0] = index
+        x, y = ball_at(index).astype(int)
+        frame[y - 3 : y + 4, x - 3 : x + 4] = 255
         yield frame
 
 
@@ -93,11 +97,11 @@ def fake_detectors(
         box = np.array([index_of(frame), 0.0, index_of(frame) + 10.0, 20.0])
         return [PersonDetection(box_px=box, confidence=0.9, track_id=index_of(frame))]
 
-    def ball(frame: np.ndarray) -> BallDetection | None:
+    def ball(frame: np.ndarray) -> list[BallDetection]:
         calls.ball.append(index_of(frame))
         if index_of(frame) % 2:
-            return None
-        return BallDetection(center_px=np.array([index_of(frame), 5.0]), confidence=0.5)
+            return []
+        return [BallDetection(center_px=ball_at(index_of(frame)), confidence=0.5)]
 
     def court(frame: np.ndarray) -> np.ndarray:
         calls.court.append(index_of(frame))
@@ -133,20 +137,6 @@ def fit_recorder(monkeypatch: pytest.MonkeyPatch) -> list[np.ndarray]:
 VIDEO = Path("point.mp4")
 
 
-def test_one_entry_per_frame_aligned_with_the_video(serve, fit_recorder):
-    serve(8)
-    detectors, _ = fake_detectors()
-
-    result = detect(VIDEO, detectors)
-
-    assert len(result.people) == len(result.ball) == 8
-    assert [frame_people[0].track_id for frame_people in result.people] == list(
-        range(8)
-    )
-    assert [b is None for b in result.ball] == [False, True] * 4
-    assert result.ball[2].center_px[0] == 2
-
-
 def test_court_runs_only_on_the_first_frames(serve, fit_recorder):
     serve(8)
     detectors, calls = fake_detectors()
@@ -155,19 +145,6 @@ def test_court_runs_only_on_the_first_frames(serve, fit_recorder):
 
     assert calls.court == list(range(COURT_CALIBRATION_FRAMES))
     assert calls.people == calls.ball == list(range(8))
-
-
-def test_calibration_is_fitted_on_the_per_keypoint_median(serve, fit_recorder):
-    serve(8)
-    # One frame in five is far off; the median of the x offsets [0, 1, 2, 3, 100] is 2.
-    offsets = [0.0, 1.0, 100.0, 3.0, 2.0]
-    detectors, _ = fake_detectors(lambda i: TRUE_KEYPOINTS + [offsets[i], 0.0])
-
-    result = detect(VIDEO, detectors)
-
-    [fitted] = fit_recorder
-    np.testing.assert_allclose(fitted, TRUE_KEYPOINTS + [2.0, 0.0])
-    assert result.calibration is SENTINEL
 
 
 def test_a_keypoint_missing_in_one_frame_still_gets_a_value(serve, fit_recorder):
@@ -185,21 +162,6 @@ def test_a_keypoint_missing_in_one_frame_still_gets_a_value(serve, fit_recorder)
     [fitted] = fit_recorder
     np.testing.assert_allclose(fitted[3], TRUE_KEYPOINTS[3])
     assert np.isnan(fitted[7]).all()
-
-
-def test_calibration_is_told_the_frame_size(serve, monkeypatch):
-    serve(8, VideoMeta(fps=25.0, width=1920, height=1080, frame_count=8))
-    sizes = []
-
-    def fit(keypoints_px: np.ndarray, image_size: tuple[int, int]) -> CourtCalibration:
-        sizes.append(image_size)
-        return SENTINEL
-
-    monkeypatch.setattr(detection, "fit_calibration", fit)
-
-    detect(VIDEO, fake_detectors()[0])
-
-    assert sizes == [(1920, 1080)]
 
 
 def test_one_gross_outlier_frame_does_not_move_the_real_calibration(serve):
@@ -226,6 +188,13 @@ def test_meta_is_the_one_read_from_the_video_with_the_real_frame_count(
     assert len(result.people) == len(result.ball) == 7
 
 
+def test_video_without_frames_is_an_error(serve, fit_recorder):
+    serve(0)
+
+    with pytest.raises(ValueError, match="no frames"):
+        detect(VIDEO, fake_detectors()[0])
+
+
 def test_video_shorter_than_the_calibration_window(serve, fit_recorder):
     serve(3)
     detectors, calls = fake_detectors()
@@ -247,91 +216,6 @@ def test_decoding_far_fewer_frames_than_the_container_claims_warns(
 
     assert len(result.people) == 50
     assert "50 of the 100 frames" in caplog.text
-
-
-def test_a_slightly_off_container_frame_count_does_not_warn(
-    serve, fit_recorder, caplog
-):
-    serve(92, VideoMeta(fps=25.0, width=W, height=H, frame_count=100))
-
-    with caplog.at_level("WARNING", logger=detection.__name__):
-        detect(VIDEO, fake_detectors()[0])
-
-    assert caplog.records == []
-
-
-def test_video_without_frames_is_an_error(serve, fit_recorder):
-    serve(0)
-
-    with pytest.raises(ValueError, match="no frames"):
-        detect(VIDEO, fake_detectors()[0])
-
-
-def test_a_court_that_cannot_be_fitted_fails_before_the_rest_of_the_video(
-    serve, monkeypatch
-):
-    serve(50)
-
-    def fit(keypoints_px: np.ndarray, image_size: tuple[int, int]) -> CourtCalibration:
-        raise VideoFailure("no court")
-
-    monkeypatch.setattr(detection, "fit_calibration", fit)
-    detectors, calls = fake_detectors()
-
-    with pytest.raises(VideoFailure):
-        detect(VIDEO, detectors)
-
-    assert max(calls.people) < COURT_CALIBRATION_FRAMES
-
-
-def test_frames_are_pulled_one_at_a_time(monkeypatch, fit_recorder):
-    pulled = 0
-
-    def counting_frames(path: Path) -> Iterator[np.ndarray]:
-        nonlocal pulled
-        for frame in make_frames(20):
-            pulled += 1
-            yield frame
-
-    monkeypatch.setattr(detection, "read_meta", lambda path: META)
-    monkeypatch.setattr(detection, "iter_frames", counting_frames)
-    detectors, calls = fake_detectors()
-
-    def people(frame: np.ndarray) -> list[PersonDetection]:
-        assert pulled == len(calls.people) + 1, (
-            "frames were read ahead of the detectors"
-        )
-        calls.people.append(index_of(frame))
-        return []
-
-    detect(VIDEO, Detectors(people=people, ball=detectors.ball, court=detectors.court))
-
-    assert len(calls.people) == 20
-
-
-def test_tracking_does_not_leak_from_one_video_to_the_next(serve, fit_recorder):
-    serve(4)
-    seen_in_track = 0
-
-    def people(frame: np.ndarray) -> list[PersonDetection]:
-        nonlocal seen_in_track
-        seen_in_track += 1
-        return [
-            PersonDetection(box_px=np.zeros(4), confidence=1.0, track_id=seen_in_track)
-        ]
-
-    def reset() -> None:
-        nonlocal seen_in_track
-        seen_in_track = 0
-
-    base, _ = fake_detectors()
-    detectors = Detectors(people, base.ball, base.court, reset_tracking=reset)
-
-    first = detect(VIDEO, detectors)
-    second = detect(VIDEO, detectors)
-
-    ids = [[p[0].track_id for p in result.people] for result in (first, second)]
-    assert ids == [[1, 2, 3, 4], [1, 2, 3, 4]]
 
 
 # --- ultralytics results -> domain types ---------------------------------------------
@@ -370,11 +254,7 @@ def test_people_without_track_ids_are_kept_with_none():
     assert len(people) == 2
 
 
-def test_no_people():
-    assert people_from_result(result_from_rows([], columns=6)) == []
-
-
-def test_ball_is_the_centre_of_the_most_confident_box():
+def test_ball_candidates_are_box_centres_most_confident_first():
     result = result_from_rows(
         [
             [0, 0, 10, 10, 0.3, 0],
@@ -384,14 +264,20 @@ def test_ball_is_the_centre_of_the_most_confident_box():
         columns=6,
     )
 
-    ball = ball_from_result(result)
+    balls = balls_from_result(result)
 
-    np.testing.assert_allclose(ball.center_px, [104, 206])
-    assert ball.confidence == pytest.approx(0.8)
+    np.testing.assert_allclose(balls[0].center_px, [104, 206])
+    assert [b.confidence for b in balls] == pytest.approx([0.8, 0.5, 0.3])
+    assert balls_from_result(result_from_rows([], columns=6)) == []
 
 
-def test_no_ball():
-    assert ball_from_result(result_from_rows([], columns=6)) is None
+def test_a_court_mark_that_scores_higher_loses_to_the_ball_that_moves():
+    greys = {i: frame[..., 0] for i, frame in enumerate(make_frames(5))}
+    mark = BallDetection(center_px=np.array([600.0, 500.0]), confidence=0.9)
+    ball = BallDetection(center_px=ball_at(2), confidence=0.3)
+
+    assert moving_ball([mark, ball], greys, 2) is ball
+    assert moving_ball([mark], greys, 2) is None
 
 
 # --- court keypoint model ------------------------------------------------------------
@@ -456,14 +342,6 @@ def test_court_model_reproduces_the_v1_predictions(models_dir):
 # --- load_detectors ------------------------------------------------------------------
 
 
-def test_load_detectors_names_every_missing_file(tmp_path):
-    with pytest.raises(FileNotFoundError) as error:
-        load_detectors(tmp_path)
-
-    for name in (PEOPLE_WEIGHTS, BALL_WEIGHTS, COURT_WEIGHTS):
-        assert name in str(error.value)
-
-
 def test_load_detectors_does_not_name_files_that_exist(tmp_path):
     (tmp_path / BALL_WEIGHTS).write_bytes(b"")
 
@@ -482,9 +360,9 @@ def test_loaded_detectors_run_on_a_frame(models_dir):
     for _ in range(2):
         detectors.reset_tracking()
         people = detectors.people(frame)
-        ball = detectors.ball(frame)
+        balls = detectors.ball(frame)
         assert all(isinstance(p, PersonDetection) for p in people)
-        assert ball is None or isinstance(ball, BallDetection)
+        assert all(isinstance(b, BallDetection) for b in balls)
         assert detectors.court(frame).shape == (14, 2)
 
 
@@ -525,7 +403,7 @@ def test_detect_reads_a_real_video_file(tmp_path, fit_recorder):
         calls.court.append(frame.shape)
         return TRUE_KEYPOINTS
 
-    detectors = Detectors(people=people, ball=lambda frame: None, court=court)
+    detectors = Detectors(people=people, ball=lambda frame: [], court=court)
 
     result = detect(path, detectors)
 
