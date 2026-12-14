@@ -62,7 +62,9 @@ def test_iter_frames_streams_every_frame_as_bgr(clip: Path):
 
 def test_write_video_round_trips_through_a_browser_codec(clip: Path, tmp_path: Path):
     meta = read_meta(clip)
-    written = write_video(tmp_path / "out.avi", iter_frames(clip), meta)
+    written = write_video(
+        tmp_path / "nested" / "dir" / "out.avi", iter_frames(clip), meta
+    )
 
     assert written.suffix in {".webm", ".mp4"}  # the .avi we asked for was replaced
     assert written.is_file()
@@ -75,12 +77,6 @@ def test_write_video_round_trips_through_a_browser_codec(clip: Path, tmp_path: P
     original = next(iter_frames(clip)).astype(int)
     decoded = next(iter_frames(written)).astype(int)
     assert np.abs(original - decoded).mean() < 8  # lossy codec, same picture
-
-
-def test_write_video_creates_missing_directories(clip: Path, tmp_path: Path):
-    target = tmp_path / "nested" / "dir" / "out.webm"
-    written = write_video(target, iter_frames(clip), read_meta(clip))
-    assert written.is_file()
 
 
 def test_write_video_rejects_a_frame_of_the_wrong_size_and_leaves_no_file(
