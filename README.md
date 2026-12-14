@@ -70,7 +70,7 @@ Necesitas [uv](https://docs.astral.sh/uv/).
 ```bash
 uv sync                                          # Python 3.13, torch CPU
 uv run uvicorn tennisvision.web:app --port 8000  # app web
-uv run python -m tennisvision punto.mp4 -o anotado.webm  # un vídeo desde la terminal
+uv run tennisvision punto.mp4 -o anotado  # un vídeo desde la terminal (.webm o .mp4)
 ```
 
 ### Configuración
@@ -81,6 +81,7 @@ uv run python -m tennisvision punto.mp4 -o anotado.webm  # un vídeo desde la te
 | `TENNISVISION_DATA_DIR` | `./data` | Vídeos subidos y resultados. Se vacía al arrancar |
 | `TENNISVISION_MAX_UPLOAD_MB` | `500` | Tamaño máximo de una subida |
 | `TENNISVISION_MAX_ACTIVE_JOBS` | `3` | Análisis en cola o en curso antes de rechazar subidas nuevas |
+| `TENNISVISION_MAX_FINISHED_JOBS` | `20` | Análisis terminados que se guardan; los más antiguos se borran con su vídeo |
 
 Es una app local para un usuario: no tiene autenticación, analiza los vídeos de uno en uno y guarda los análisis en memoria (se pierden al reiniciar). Compose solo la publica en `127.0.0.1`.
 

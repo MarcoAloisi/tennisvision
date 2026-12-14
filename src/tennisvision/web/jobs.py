@@ -8,6 +8,7 @@ carry a result.
 from __future__ import annotations
 
 import logging
+import shutil
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -91,10 +92,6 @@ class JobStore:
         with self._lock:
             return self._jobs.get(job_id)
 
-    def active_count(self) -> int:
-        with self._lock:
-            return self._active()
-
     def _active(self) -> int:
         return sum(
             job.state in (JobState.QUEUED, JobState.RUNNING)
@@ -110,12 +107,33 @@ class JobStore:
     def fail(self, job_id: str, error: str) -> Job:
         return self._move(job_id, JobState.FAILED, error=error)
 
-    def _move(self, job_id: str, state: JobState, **fields: object) -> Job:
+    def prune(self, keep: int) -> list[Job]:
+        """Forget all but the newest `keep` finished jobs and return the ones dropped,
+        so the caller can delete their files. Jobs are kept in submission order."""
+        with self._lock:
+            finished = [
+                job
+                for job in self._jobs.values()
+                if job.state in (JobState.DONE, JobState.FAILED)
+            ]
+            dropped = finished[: max(len(finished) - keep, 0)]
+            for job in dropped:
+                del self._jobs[job.id]
+            return dropped
+
+    def _move(
+        self,
+        job_id: str,
+        state: JobState,
+        *,
+        error: str | None = None,
+        result: JobResult | None = None,
+    ) -> Job:
         with self._lock:
             job = self._jobs[job_id]
             if state not in _NEXT_STATES[job.state]:
                 raise InvalidTransition(f"job {job_id}: {job.state} -> {state}")
-            moved = replace(job, state=state, **fields)
+            moved = replace(job, state=state, error=error, result=result)
             self._jobs[job_id] = moved
             return moved
 
@@ -129,9 +147,10 @@ class JobRunner:
     wants every CPU core. A single-worker executor is the queue and the limit.
     """
 
-    def __init__(self, store: JobStore, models_dir: Path) -> None:
+    def __init__(self, store: JobStore, models_dir: Path, keep_finished: int) -> None:
         self._store = store
         self._models_dir = models_dir
+        self._keep_finished = keep_finished
         self._executor = ThreadPoolExecutor(
             max_workers=1, thread_name_prefix="analysis"
         )
@@ -154,6 +173,7 @@ class JobRunner:
             from tennisvision.calibration import CalibrationError
             from tennisvision.detection import load_detectors
             from tennisvision.pipeline import run
+            from tennisvision.video import VideoError
 
             try:
                 if self._detectors is None:
@@ -168,10 +188,10 @@ class JobRunner:
                         job.input_path, job.output_path, self._detectors
                     )
                     outcome = JobResult(analysis, video_path)
-                except CalibrationError:  # before ValueError, which it subclasses
+                except CalibrationError:
                     logger.exception("job %s failed: no court found", job_id)
                     outcome = NO_COURT
-                except ValueError:
+                except VideoError:
                     logger.exception("job %s failed: unreadable video", job_id)
                     outcome = UNREADABLE_VIDEO
         except Exception:
@@ -180,6 +200,10 @@ class JobRunner:
         # The upload is only an input: free the disk before anyone can see the job
         # finish, so a finished job never still holds it.
         job.input_path.unlink(missing_ok=True)
+        # Each finished job keeps its annotated video, so the disk only grows unless
+        # old ones go. Make room for this one before it shows as finished.
+        for old in self._store.prune(self._keep_finished - 1):
+            shutil.rmtree(old.output_path.parent, ignore_errors=True)
         if isinstance(outcome, JobResult):
             self._store.finish(job_id, outcome)
             logger.info("job %s done in %.1f s", job_id, time.perf_counter() - started)

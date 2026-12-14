@@ -23,6 +23,7 @@ dependencies = [
     "numpy>=2.1",
     "scipy>=1.13",
     "lap>=0.5.12",  # ultralytics .track() imports it and pip-installs it at runtime if missing
+    "pydantic-settings>=2.16",  # validated TENNISVISION_* settings, as the FastAPI docs recommend
 ]
 
 [project.urls]

@@ -31,10 +31,11 @@ VIDEO_TYPES = {
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
-    settings = settings or Settings.from_env()
+    """The web app; settings default to the TENNISVISION_* environment variables."""
+    settings = settings or Settings()
     jobs_dir = settings.data_dir / "jobs"
     store = JobStore()
-    runner = JobRunner(store, settings.models_dir)
+    runner = JobRunner(store, settings.models_dir, settings.max_finished_jobs)
     templates = Jinja2Templates(directory=PACKAGE_DIR / "templates")
 
     @asynccontextmanager
