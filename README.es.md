@@ -144,7 +144,16 @@ La mejora del filtro, comparada por pares en los mismos puntos, es de +0,11 de F
 - **Keypoint fuera del ajuste:** la calibración se ajusta con 13 keypoints y se mide en el que falta. Una homografía con 14 puntos se dobla hacia cada uno de ellos; el punto que no vio dice cómo mapea el resto de la pista.
 - **El límite de la lente es 0,02 m:** es el error de la mejor homografía posible sobre las etiquetas.
 - **El resto del punto:** el error que queda viene de la cámara, que se mueve en 8 de los 22 puntos mientras la calibración se hace solo al principio.
-- **Cómo se hicieron las etiquetas:** con el mismo ajuste a las líneas, partiendo de 4 esquinas marcadas a mano. Por eso la fila "+ ajuste a las líneas" mide sobre todo coherencia con ese método (reproduce las etiquetas a 0,09 px). Que las etiquetas estén donde se cruzan de verdad las líneas lo comprobó una revisión a ciegas de 30 recortes: mediana de 1,0 px. Para una medida del todo independiente, `eval/court.py clicks` genera una página para marcar a mano los 14 keypoints del primer frame de cada punto, y `score --truth` mide contra esas etiquetas.
+- **Cómo se hicieron las etiquetas:** con el mismo ajuste a las líneas, partiendo de 4 esquinas marcadas a mano, así que la fila "+ ajuste a las líneas" mide en parte coherencia con ese método. La tabla de abajo lo comprueba con etiquetas hechas sin él.
+
+**Pista, contra etiquetas independientes** (primer frame de cada punto, 305 keypoints). Dos pasadas de IA (Claude Sonnet y Opus) marcaron cada cruce a ojo sobre recortes ampliados, sin ver las etiquetas de arriba. En 282 coincidieron a menos de 2 px, un umbral fijado de antemano, y la etiqueta es su media. Las otras 23 se marcaron a mano y 1 estaba tapada por un jugador. En esas 23, los clics a mano quedan a 0,54 px de las etiquetas del ajuste (mediana).
+
+| | Error del keypoint | Suelo, inicio del punto (máx.) | Suelo, keypoint fuera del ajuste (máx.) |
+|---|---|---|---|
+| Modelo de 2024 | 7,3 px | 0,38 m [0,32–0,39] (0,82) | 0,38 m (0,82) |
+| Modelo + ajuste a las líneas | 0,6 px | **0,02 m** [0,02–0,03] (0,11) | 0,04 m [0,03–0,04] (0,12) |
+
+Para repetirlo con tus clips: `eval/court.py clicks` genera la página de etiquetado y `score --truth` mide contra su CSV.
 
 ## Limitaciones conocidas
 

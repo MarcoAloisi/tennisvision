@@ -144,7 +144,16 @@ The filter's gain, paired on the same points, is +0.11 F1 [+0.07, +0.17]. It is 
 - **Left out of the fit:** the calibration is fitted on 13 keypoints and measured on the 14th. A homography through 14 points bends towards each of them; the point it did not see shows how well it maps the rest of the court.
 - **The lens limit is 0.02 m:** the error of the best possible homography through the labels.
 - **Rest of the point:** the remaining error comes from the camera, which moves in 8 of the 22 points while the calibration is done only at the start.
-- **How the labels were made:** with the same line fitting, seeded from 4 hand-clicked corners. So the "+ snapping" row mostly measures agreement with that method (it reproduces the labels to 0.09 px). A blind review of 30 crops checked that the labels sit where the lines really cross: median 1.0 px. For a fully independent measurement, `eval/court.py clicks` writes a page to label the 14 keypoints of each point's first frame by hand, and `score --truth` scores against those labels.
+- **How the labels were made:** with the same line fitting, seeded from 4 hand-clicked corners, so the "+ snapping" row above partly measures agreement with that method. The table below checks it against labels made without it.
+
+**Court, against independent labels** (first frame of each point, 305 keypoints). Two AI passes (Claude Sonnet and Opus) placed each crossing by eye on zoomed crops, without seeing the labels above. 282 agreed within 2 px, a threshold set in advance, and their average is the label. The other 23 were clicked by hand, and 1 was hidden by a player. On those 23, the hand clicks sit 0.54 px from the line-fit labels (median).
+
+| | Keypoint error | Ground, start of point (max) | Ground, keypoint left out of the fit (max) |
+|---|---|---|---|
+| 2024 model | 7.3 px | 0.38 m [0.32–0.39] (0.82) | 0.38 m (0.82) |
+| Model + snapping to the lines | 0.6 px | **0.02 m** [0.02–0.03] (0.11) | 0.04 m [0.03–0.04] (0.12) |
+
+To repeat it on your own clips: `eval/court.py clicks` writes the labelling page and `score --truth` scores against its CSV.
 
 ## Known limitations
 
