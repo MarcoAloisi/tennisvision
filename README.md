@@ -32,14 +32,23 @@ Dos decisiones de diseño:
 
 ## Modelos
 
-Los pesos entrenados en 2024 no están en el repositorio. Descárgalos desde [este enlace](https://drive.google.com/drive/folders/1kXu_O8Yg2R90vxw_ddSkUSCTt5j_bmA6?usp=sharing) y colócalos en `models/`:
+Los pesos no están en el repositorio. Colócalos en `models/`:
 
 ```
 models/
-├── yolo11x.pt              # personas
-├── yolo11v2_best.pt        # pelota
-└── keypoints_model_v5.pth  # keypoints de la pista
+├── yolo11x.pt              # personas (oficial de Ultralytics)
+├── ball_v2_1280.pt         # pelota: YOLO26x reentrenado a 1280 px
+└── keypoints_model_v5.pth  # keypoints de la pista (2024)
 ```
+
+- `yolo11x.pt` y `keypoints_model_v5.pth`: [carpeta de 2024](https://drive.google.com/drive/folders/1kXu_O8Yg2R90vxw_ddSkUSCTt5j_bmA6?usp=sharing).
+- `ball_v2_1280.pt`: [marcoaloisi/tennisvision-ball](https://huggingface.co/marcoaloisi/tennisvision-ball) en Hugging Face, público, con su model card (datos, métricas y limitaciones).
+
+  ```bash
+  hf download marcoaloisi/tennisvision-ball ball_v2_1280.pt --local-dir models
+  ```
+
+  Licencia AGPL-3.0. Está entrenado con [tennis ball detection](https://universe.roboflow.com/viren-dhanwani/tennis-ball-detection) de Viren Dhanwani (CC BY 4.0).
 
 Los notebooks de entrenamiento están en `training/`.
 
