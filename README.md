@@ -51,7 +51,7 @@ models/
 
   Licencia AGPL-3.0. Está entrenado con [tennis ball detection](https://universe.roboflow.com/viren-dhanwani/tennis-ball-detection) de Viren Dhanwani (CC BY 4.0).
 
-Los notebooks de entrenamiento están en `training/`.
+El entrenamiento se hace en Colab con `training/colab/train.ipynb`; el modelo de la pista está en `training/court.py`, que el notebook clona y ejecuta. Los notebooks originales de 2024 siguen en el tag [`v1.0-2024`](https://github.com/MarcoAloisi/tennisvision/tree/v1.0-2024/app/training).
 
 ## Ejecutar
 

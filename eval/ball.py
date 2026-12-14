@@ -10,6 +10,7 @@ pick of the most confident box per frame.
 
 import argparse
 import csv
+import hashlib
 import json
 from collections.abc import Iterator
 from pathlib import Path
@@ -159,11 +160,14 @@ def yolo_candidates(weights: Path, labels: dict[tuple[str, int], Label]) -> dict
 
 
 def load_candidates(spec: str, labels: dict[tuple[str, int], Label]) -> dict:
-    """name=weights.pt runs YOLO once and caches; name=file.json reads a cache."""
+    """name=weights.pt runs YOLO once and caches; name=file.json reads a cache. The
+    cache is keyed by the weights' content, so new weights under an old name rerun."""
     name, path = spec.split("=", 1)
-    cache = (
-        Path(path) if path.endswith(".json") else LABELS.parent / f"cand_{name}.json"
-    )
+    if path.endswith(".json"):
+        cache = Path(path)
+    else:
+        digest = hashlib.sha256(Path(path).read_bytes()).hexdigest()[:12]
+        cache = LABELS.parent / f"cand_{name}_{digest}.json"
     if not cache.exists():
         cands = yolo_candidates(Path(path), labels)
         cache.write_text(json.dumps({f"{c}|{i}": v for (c, i), v in cands.items()}))
