@@ -1,131 +1,164 @@
 # tennisvision
 
-Análisis de puntos de tenis a partir de vídeo de retransmisión. Subes un vídeo y obtienes el vídeo anotado y las estadísticas del punto:
-- jugadores, pelota y líneas de la pista;
-- una mini-pista vista desde arriba;
-- golpes, velocidad de cada tiro y distancia y velocidad de cada jugador.
+[![CI](https://github.com/MarcoAloisi/tennisvision/actions/workflows/ci.yml/badge.svg)](https://github.com/MarcoAloisi/tennisvision/actions/workflows/ci.yml)
+[![Python 3.13](https://img.shields.io/badge/python-3.13-blue)](.python-version)
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
 
-Empezó como mi proyecto final de Deep Learning (2024) y lo estoy modernizando por fases. El estado original está en el tag [`v1.0-2024`](https://github.com/MarcoAloisi/tennisvision/releases/tag/v1.0-2024).
+[Español](README.es.md)
 
-## Cómo funciona
+Tennis point analysis from broadcast video. Upload a clip and get back an annotated video and the point's statistics:
+- players, ball and court lines;
+- a top-down mini-court;
+- hits, the speed of each shot, and each player's distance and speed.
+
+It started as my Deep Learning final project in 2024 and I am modernising it in phases. The original state is tagged [`v1.0-2024`](https://github.com/MarcoAloisi/tennisvision/releases/tag/v1.0-2024).
+
+| | 2024 (`v1.0-2024`) | Now |
+|---|---|---|
+| Tests | none | 166, 98 % line and branch coverage, mutation testing |
+| CI | none | lint, type check (ty), tests, Docker build and health check |
+| Ball detection, F1 on broadcast clips | not measured | 0.92 [0.87–0.95] with the motion filter |
+| Court calibration, ground error | 0.35 m (2024 model, measured now) | **0.02 m**, the lens limit |
+| Dependencies | `requirements.txt` | uv lockfile, base images pinned by digest |
+
+## Quickstart
+
+```bash
+git clone https://github.com/MarcoAloisi/tennisvision && cd tennisvision
+mkdir -p models data
+curl -L -o models/yolo11x.pt https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11x.pt
+uvx hf download marcoaloisi/tennisvision-ball ball_v2_1280.pt --local-dir models
+# keypoints_model_v5.pth: from the 2024 folder linked under "Models", into models/
+docker compose up --build
+```
+
+Open http://localhost:8000 and upload a point filmed by a fixed broadcast camera.
+
+## How it works
 
 ```
-vídeo ──► detección ──► calibración ──► analítica ──► render ──► vídeo anotado + estadísticas
-          (YOLO,        (homografía     (jugadores,   (overlays,
-           ResNet50)     píxeles→metros) golpes, tiros) mini-pista)
+video ──► detection ──► calibration ──► analytics ──► render ──► annotated video + stats
+          (YOLO,        (homography      (players,     (overlays,
+           ResNet50)     pixels→metres)   hits, shots)  mini-court)
 ```
 
-| Módulo (`src/tennisvision/`) | Qué hace |
+| Module (`src/tennisvision/`) | What it does |
 |---|---|
-| `domain.py` | Los tipos que comparten todas las etapas |
-| `court.py` | La geometría de la pista ITF en metros |
-| `detection.py` | Una pasada por el vídeo: personas (YOLO + BoT-SORT), pelota (YOLO26 y un filtro de movimiento) y keypoints de la pista (ResNet50) |
-| `court_lines.py` | Encaja cada keypoint de la pista en el cruce de sus líneas pintadas, con precisión sub-píxel |
-| `calibration.py` | La homografía imagen → pista con RANSAC, a partir de los keypoints |
-| `analytics.py` | Elige a los dos jugadores entre todas las personas, limpia la trayectoria de la pelota, detecta golpes y calcula tiros y estadísticas |
-| `render.py`, `video.py` | Dibuja los overlays y escribe WebM (VP9), que se reproduce en el navegador |
-| `pipeline.py` | Une las etapas |
-| `web/` | App FastAPI: subida, análisis en segundo plano, resultados |
+| `domain.py` | The types every stage shares |
+| `court.py` | ITF court geometry in metres |
+| `detection.py` | One pass over the video: people (YOLO + BoT-SORT), ball (YOLO26 and a motion filter) and court keypoints (ResNet50) |
+| `court_lines.py` | Moves each court keypoint to where its two painted lines cross, to sub-pixel precision |
+| `calibration.py` | The image → court homography, fitted with RANSAC from the keypoints |
+| `analytics.py` | Picks the two players among all people, cleans the ball track, finds hits, computes shots and stats |
+| `render.py`, `video.py` | Draws the overlays and writes WebM (VP9), which browsers play |
+| `pipeline.py` | Joins the stages |
+| `web/` | FastAPI app: upload, background analysis, results |
 
-Dos decisiones de diseño:
-- **Las distancias se miden sobre el suelo.** La homografía solo es exacta para puntos del plano de la pista. Por eso la velocidad de un tiro se calcula entre los pies del jugador que golpea y los del que recibe, no con la pelota en el aire.
-- **El vídeo nunca se carga entero en memoria.** Se lee frame a frame, una vez para detectar y otra para dibujar.
+Two design decisions:
+- **Distances are measured on the ground.** A homography is exact only for points on the court plane, so a shot's speed is measured between the hitter's and the receiver's feet, not from the ball in the air.
+- **The video is never loaded whole into memory.** It is read frame by frame, once to detect and once to draw.
 
-## Modelos
+## Models
 
-Los pesos no están en el repositorio. Colócalos en `models/`:
+The weights are not in the repository. Put them in `models/`:
 
 ```
 models/
-├── yolo11x.pt              # personas (oficial de Ultralytics)
-├── ball_v2_1280.pt         # pelota: YOLO26x reentrenado a 1280 px
-└── keypoints_model_v5.pth  # keypoints de la pista (2024)
+├── yolo11x.pt              # people (official Ultralytics release)
+├── ball_v2_1280.pt         # ball: YOLO26x retrained at 1280 px
+└── keypoints_model_v5.pth  # court keypoints (2024)
 ```
 
-- `yolo11x.pt` y `keypoints_model_v5.pth`: [carpeta de 2024](https://drive.google.com/drive/folders/1kXu_O8Yg2R90vxw_ddSkUSCTt5j_bmA6?usp=sharing).
-- `ball_v2_1280.pt`: [marcoaloisi/tennisvision-ball](https://huggingface.co/marcoaloisi/tennisvision-ball) en Hugging Face, público, con su model card (datos, métricas y limitaciones).
+- `yolo11x.pt`: [Ultralytics release v8.3.0](https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11x.pt).
+- `ball_v2_1280.pt`: [marcoaloisi/tennisvision-ball](https://huggingface.co/marcoaloisi/tennisvision-ball) on Hugging Face, public, with a model card (data, metrics, limitations). AGPL-3.0. Trained on [tennis ball detection](https://universe.roboflow.com/viren-dhanwani/tennis-ball-detection) by Viren Dhanwani (CC BY 4.0).
+- `keypoints_model_v5.pth`: [2024 folder](https://drive.google.com/drive/folders/1kXu_O8Yg2R90vxw_ddSkUSCTt5j_bmA6?usp=sharing).
 
-  ```bash
-  uvx hf download marcoaloisi/tennisvision-ball ball_v2_1280.pt --local-dir models
-  ```
+Training runs on Colab with `training/colab/train.ipynb`. The court model's code is `training/court.py`, which the notebook clones and calls; every run saves its recipe, commit, library versions and the dataset checksum next to the weights. The 2024 notebooks are kept at the [`v1.0-2024`](https://github.com/MarcoAloisi/tennisvision/tree/v1.0-2024/app/training) tag.
 
-  Licencia AGPL-3.0. Está entrenado con [tennis ball detection](https://universe.roboflow.com/viren-dhanwani/tennis-ball-detection) de Viren Dhanwani (CC BY 4.0).
+## Running
 
-El entrenamiento se hace en Colab con `training/colab/train.ipynb`; el modelo de la pista está en `training/court.py`, que el notebook clona y ejecuta. Los notebooks originales de 2024 siguen en el tag [`v1.0-2024`](https://github.com/MarcoAloisi/tennisvision/tree/v1.0-2024/app/training).
-
-## Ejecutar
-
-### Con Docker
+### With Docker
 
 ```bash
 docker compose up --build
 ```
 
-Abre http://localhost:8000. Compose monta `models/` en solo lectura y `data/` para los vídeos subidos y los resultados. En Linux crea antes `data/` con tu usuario (`mkdir data`): el contenedor no corre como root.
+Open http://localhost:8000. Compose mounts `models/` read-only and `data/` for uploads and results. On Linux create `data/` as your user first (`mkdir data`): the container does not run as root.
 
-### Sin Docker
+### Without Docker
 
-Necesitas [uv](https://docs.astral.sh/uv/).
+You need [uv](https://docs.astral.sh/uv/).
 
 ```bash
-uv sync                                          # Python 3.13, torch CPU
-uv run uvicorn tennisvision.web:app --port 8000  # app web
-uv run tennisvision punto.mp4 -o anotado  # un vídeo desde la terminal (.webm o .mp4)
+uv sync                                          # Python 3.13, CPU torch
+uv run uvicorn tennisvision.web:app --port 8000  # web app
+uv run tennisvision point.mp4 -o annotated       # one video from the terminal (.webm or .mp4)
 ```
 
-### Configuración
+### Configuration
 
-| Variable | Por defecto | Qué controla |
+| Variable | Default | What it controls |
 |---|---|---|
-| `TENNISVISION_MODELS_DIR` | `./models` | Carpeta de los pesos |
-| `TENNISVISION_DATA_DIR` | `./data` | Vídeos subidos y resultados. Se vacía al arrancar |
-| `TENNISVISION_MAX_UPLOAD_MB` | `500` | Tamaño máximo de una subida |
-| `TENNISVISION_MAX_ACTIVE_JOBS` | `3` | Análisis en cola o en curso antes de rechazar subidas nuevas |
-| `TENNISVISION_MAX_FINISHED_JOBS` | `20` | Análisis terminados que se guardan; los más antiguos se borran con su vídeo |
+| `TENNISVISION_MODELS_DIR` | `./models` | Folder with the weights |
+| `TENNISVISION_DATA_DIR` | `./data` | Uploads and results. Emptied at startup |
+| `TENNISVISION_MAX_UPLOAD_MB` | `500` | Largest upload |
+| `TENNISVISION_MAX_ACTIVE_JOBS` | `3` | Analyses queued or running before new uploads are refused |
+| `TENNISVISION_MAX_FINISHED_JOBS` | `20` | Finished analyses kept; older ones are deleted with their video |
 
-Es una app local para un usuario: no tiene autenticación, analiza los vídeos de uno en uno y guarda los análisis en memoria (se pierden al reiniciar). Compose solo la publica en `127.0.0.1`.
+Invalid values stop the app at startup with a message naming the variable.
 
-## Desarrollo
+It is a local, single-user app: no authentication, one video analysed at a time, analyses kept in memory (lost on restart). Compose publishes it on `127.0.0.1` only. See [SECURITY.md](SECURITY.md).
+
+## Development
 
 ```bash
-uv run pytest            # tests
-uv run ruff check        # lint
-uv run ruff format       # formato
+uv run pytest                                      # tests
+uv run ty check                                    # types
+uv run ruff check && uv run ruff format            # lint and format
+uv run coverage run -m pytest && uv run coverage report
+scripts/mutation.sh                                # mutation testing (Docker, Linux container)
 ```
 
-Hay un test de extremo a extremo (`tests/test_pipeline.py`) con un punto sintético filmado por una cámara virtual cuyas respuestas se conocen. Los detectores devuelven la verdad, y el test comprueba todo lo que va después de las redes neuronales: calibración, elección de jugadores, golpes, velocidades, render y vídeo.
+An end-to-end test (`tests/test_pipeline.py`) films a synthetic point with a virtual camera whose answers are known. The detectors return the truth, and the test checks everything after the neural networks: calibration, player choice, hits, speeds, rendering and video.
 
-## Precisión medida
+## Measured accuracy
 
-Medida en 22 puntos de una retransmisión real (semifinal del Open de Australia 2026), con etiquetas propias. El vídeo y las etiquetas no se publican porque el vídeo tiene derechos. Los scripts para repetir la medida con tus propios clips están en `eval/`.
+Measured on 22 points of a real broadcast (an Australian Open 2026 semi-final) with my own labels. The video and labels are not published because the footage is copyrighted. The scripts to repeat the measurement on your own clips are in `eval/`. Brackets give 95 % confidence intervals from resampling whole points: frames of one point are alike, so resampling frames would make the interval too narrow.
 
-**Pelota** (`eval/ball.py`, 129 frames de prueba en 11 puntos). Los umbrales se eligieron en los otros 11 puntos. Entre corchetes, el intervalo de confianza del 95 %, remuestreando puntos enteros: los frames de un mismo punto se parecen y remuestrearlos por separado daría un intervalo demasiado estrecho.
+**Ball** (`eval/ball.py`, 129 test frames in 11 points). Thresholds were chosen on the other 11 points.
 
-| | Precisión | Recall | F1 |
+| | Precision | Recall | F1 |
 |---|---|---|---|
-| Solo el modelo | 0,77 | 0,85 | 0,81 [0,71–0,86] |
-| Modelo + filtro de movimiento | 0,94 | 0,90 | **0,92** [0,87–0,95] |
+| Model only | 0.77 | 0.85 | 0.81 [0.71–0.86] |
+| Model + motion filter | 0.94 | 0.90 | **0.92** [0.87–0.95] |
 
-La mejora del filtro, comparada por pares en los mismos puntos, es de +0,11 de F1 [+0,07, +0,17]. Todo es un solo partido con una sola cámara.
+The filter's gain, paired on the same points, is +0.11 F1 [+0.07, +0.17]. It is all one match from one camera.
 
-**Pista** (`eval/court.py`, 3.578 keypoints en 256 frames). El error está medido sobre el suelo, en metros. Entre corchetes, el intervalo de confianza del 95 % de la mediana, remuestreando puntos enteros.
+**Court** (`eval/court.py`, 3,578 keypoints in 256 frames). Errors are measured on the ground, in metres.
 
-| | Error del keypoint | Suelo, inicio del punto (máx.) | Suelo, keypoint fuera del ajuste (máx.) | Suelo, resto del punto (p95) |
+| | Keypoint error | Ground, start of point (max) | Ground, keypoint left out of the fit (max) | Ground, rest of point (p95) |
 |---|---|---|---|---|
-| Modelo de 2024 | 7,1 px | 0,35 m [0,32–0,38] (0,81) | 0,35 m (0,81) | 1,08 m |
-| Modelo + ajuste a las líneas | 1,0 px | **0,02 m** [0,02–0,02] (0,09) | 0,03 m (0,16) | 0,72 m |
+| 2024 model | 7.1 px | 0.35 m [0.32–0.38] (0.81) | 0.35 m (0.81) | 1.08 m |
+| Model + snapping to the lines | 1.0 px | **0.02 m** [0.02–0.02] (0.09) | 0.03 m (0.16) | 0.72 m |
 
-- **Keypoint fuera del ajuste:** la calibración se ajusta con 13 keypoints y se mide en el que falta. Una homografía con 14 puntos se dobla hacia cada uno de ellos; el punto que no vio dice cómo mapea el resto de la pista.
-- **El límite de la lente es 0,02 m:** es el error de la mejor homografía posible sobre las etiquetas.
-- **El resto del punto:** el error que queda viene de la cámara, que se mueve en 8 de los 22 puntos mientras la calibración se hace solo al principio.
-- **Cómo se hicieron las etiquetas:** con el mismo ajuste a las líneas, partiendo de 4 esquinas marcadas a mano. Por eso la fila "+ ajuste a las líneas" mide sobre todo coherencia con ese método (reproduce las etiquetas a 0,09 px). Que las etiquetas estén donde se cruzan de verdad las líneas lo comprobó una revisión a ciegas de 30 recortes: mediana de 1,0 px. Para una medida del todo independiente, `eval/court.py clicks` genera una página para marcar a mano los 14 keypoints del primer frame de cada punto, y `score --truth` mide contra esas etiquetas.
+- **Left out of the fit:** the calibration is fitted on 13 keypoints and measured on the 14th. A homography through 14 points bends towards each of them; the point it did not see shows how well it maps the rest of the court.
+- **The lens limit is 0.02 m:** the error of the best possible homography through the labels.
+- **Rest of the point:** the remaining error comes from the camera, which moves in 8 of the 22 points while the calibration is done only at the start.
+- **How the labels were made:** with the same line fitting, seeded from 4 hand-clicked corners. So the "+ snapping" row mostly measures agreement with that method (it reproduces the labels to 0.09 px). A blind review of 30 crops checked that the labels sit where the lines really cross: median 1.0 px. For a fully independent measurement, `eval/court.py clicks` writes a page to label the 14 keypoints of each point's first frame by hand, and `score --truth` scores against those labels.
 
-## Limitaciones conocidas
+## Known limitations
 
-- La pista se calibra con los 5 primeros frames y se supone que la cámara no se mueve. En 8 de los 22 puntos medidos la cámara se desplaza entre 14 y 79 px, y ahí el error sobre el suelo llega a 2,4 m. Los cortes de cámara no están soportados.
-- La velocidad del tiro es la media del vuelo, bote incluido. Es menor que la del radar de la retransmisión, que mide la velocidad de salida.
-- El saque del jugador cercano no suele detectarse como golpe.
+- The court is calibrated on the first 5 frames and the camera is assumed not to move. In 8 of the 22 measured points the camera shifts by 14–79 px, and there the ground error reaches 2.4 m. Camera cuts are not supported.
+- A shot's speed is the average over its flight, bounce included. It is lower than the broadcast radar's, which measures the speed off the racket.
+- The near player's serve is often not detected as a hit.
 
-## Licencia
+## Acknowledgements
 
-[AGPL-3.0](LICENSE). Es la licencia de [Ultralytics](https://github.com/ultralytics/ultralytics), de la que depende la detección. Quien ofrezca una versión modificada como servicio web tiene que publicar su código fuente.
+- The 2024 version started from Abdullah Tarek's [tennis_analysis](https://github.com/abdullahtarek/tennis_analysis) tutorial (YOLO players and ball, ResNet50 court keypoints, mini-court). Everything in `src/` has since been rewritten.
+- [Ultralytics](https://github.com/ultralytics/ultralytics) YOLO and its BoT-SORT tracker.
+- [tennis ball detection](https://universe.roboflow.com/viren-dhanwani/tennis-ball-detection) dataset by Viren Dhanwani (CC BY 4.0).
+- [TennisCourtDetector](https://github.com/yastrebksv/TennisCourtDetector) by yastrebksv, whose dataset the court model is trained on.
+
+## License
+
+[AGPL-3.0](LICENSE). It is the license of [Ultralytics](https://github.com/ultralytics/ultralytics), which the detection depends on. Anyone who offers a modified version as a web service must publish its source code.
