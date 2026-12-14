@@ -59,6 +59,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Trabajo no encontrado")
         return job
 
+    @app.get("/healthz", include_in_schema=False)
+    async def healthz() -> dict[str, str]:
+        """Liveness for the container health check: the server answers requests."""
+        return {"status": "ok"}
+
     @app.get("/", include_in_schema=False)
     async def index(request: Request) -> HTMLResponse:
         return templates.TemplateResponse(
